@@ -6,6 +6,7 @@ import com.smartinvest.domain.model.AlertType
 import com.smartinvest.domain.model.AssetType
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.ExpensePaymentMethod
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HoldingMovementType
 import com.smartinvest.domain.model.MarketSource
@@ -15,6 +16,9 @@ import com.smartinvest.domain.model.WalletType
 class Converters {
     @TypeConverter fun fromPaymentMethod(value: ExpensePaymentMethod): String = value.name
     @TypeConverter fun toPaymentMethod(value: String): ExpensePaymentMethod = ExpensePaymentMethod.fromDb(value)
+
+    @TypeConverter fun fromExpenseScope(value: ExpenseScope): String = value.name
+    @TypeConverter fun toExpenseScope(value: String): ExpenseScope = ExpenseScope.fromDb(value)
 
     @TypeConverter fun fromFundType(value: FundMovementType): String = value.name
     @TypeConverter fun toFundType(value: String): FundMovementType =

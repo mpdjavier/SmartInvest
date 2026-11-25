@@ -134,7 +134,8 @@ interface ExpenseDao {
                e.categoryId AS categoryId,
                e.paidByMemberId AS paidByMemberId,
                e.creditCardId AS creditCardId,
-               e.dateEpochDay AS dateEpochDay
+               e.dateEpochDay AS dateEpochDay,
+               e.scope AS scope
         FROM installments i
         INNER JOIN expenses e ON e.id = i.expenseId
         WHERE i.dueMonth = :month
@@ -183,7 +184,8 @@ interface ExpenseDao {
                e.creditCardId AS creditCardId,
                i.number AS installmentNumber,
                i.count AS installmentCount,
-               i.isPaid AS installmentPaid
+               i.isPaid AS installmentPaid,
+               e.scope AS scope
         FROM expenses e
         LEFT JOIN installments i
             ON i.expenseId = e.id AND e.paymentMethod = 'CREDIT'

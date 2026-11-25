@@ -12,6 +12,7 @@ import com.smartinvest.domain.model.PortfolioValuation
 import com.smartinvest.domain.model.Wallet
 import com.smartinvest.domain.model.WalletValuation
 import com.smartinvest.domain.model.effectiveTnaPercent
+import com.smartinvest.domain.model.isHoldToMaturityBond
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -48,6 +49,7 @@ object PortfolioValuationEngine {
         holding.currency == CurrencyCode.USD ||
             holding.assetType == AssetType.CEDEAR ||
             holding.assetType == AssetType.BOND ||
+            holding.assetType == AssetType.SOVEREIGN_BOND ||
             holding.assetType == AssetType.DOLAR_MEP ||
             holding.symbol.trim().uppercase().endsWith("USD") ||
             holding.marketKey.trim().equals("cafci:1522:4557", ignoreCase = true)
@@ -139,6 +141,15 @@ object PortfolioValuationEngine {
         }
 
         val holdingValuations = sanitizedHoldings.map { holding ->
+            val finishValuation = if (holding.isHoldToMaturityBond()) {
+                SovereignBondEngine.finishValuationOnDate(
+                    holding = holding,
+                    date = effectiveToday,
+                    mepRate = mep,
+                )
+            } else {
+                null
+            }
             val manualDate = PortfolioReconciliationEngine.manualValuationDate(holding)
             // Only closes up to today are valid for the current valuation. A quote dated in
             // the future must never override the balance loaded for today.
@@ -146,22 +157,23 @@ object PortfolioValuationEngine {
             val latestQuote = series.lastOrNull()?.takeIf {
                 ChronoUnit.DAYS.between(it.date, effectiveToday) <= 45L
             }
-            val effectiveNativeCents = if (
+            val effectiveNativeCents = when {
+                finishValuation != null -> finishValuation.valueNativeCents
                 holding.quantity > 0.0 &&
-                latestQuote != null &&
-                latestQuote.price > 0.0 &&
-                (manualDate == null || latestQuote.date.isAfter(manualDate))
-            ) {
-                holding.valueCentsFor(latestQuote.price)
-            } else {
-                holding.currentValueCents
+                    latestQuote != null &&
+                    latestQuote.price > 0.0 &&
+                    (manualDate == null || latestQuote.date.isAfter(manualDate)) ->
+                    holding.valueCentsFor(latestQuote.price)
+                else -> holding.currentValueCents
             }
-            val valueArs = if (holding.currency == CurrencyCode.ARS) {
-                effectiveNativeCents
-            } else {
-                (effectiveNativeCents * mep).roundToLong()
+            val valueArs = when {
+                finishValuation != null -> finishValuation.valueArsCents
+                holding.currency == CurrencyCode.ARS -> effectiveNativeCents
+                else -> (effectiveNativeCents * mep).roundToLong()
             }
-            val dailyArs = lineBySourceId["holding:${holding.id}"] ?: 0L
+            val dailyArs = lineBySourceId["holding:${holding.id}"]
+                ?: finishValuation?.dailyInterestArsCents
+                ?: 0L
             HoldingValuation(
                 holding = holding.copy(currentValueCents = effectiveNativeCents),
                 valueArsCents = valueArs,

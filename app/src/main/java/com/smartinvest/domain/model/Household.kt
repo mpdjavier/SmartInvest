@@ -45,6 +45,27 @@ enum class ExpensePaymentMethod(val label: String, val shortLabel: String) {
     }
 }
 
+/**
+ * Who the expense belongs to.
+ *
+ * Only [SHARED] expenses enter the month total and the equal split. [OWN] expenses
+ * belong to the current user and [OTHER] to the other member: both are personal and
+ * are shown for traceability but never divided. Personal expenses of the other party
+ * are restricted to cash, so they never move shared money (fund, wallet FCI or credit).
+ */
+enum class ExpenseScope(val label: String, val shortLabel: String) {
+    SHARED("Compartido", "Compartido"),
+    OWN("Propio", "Propio"),
+    OTHER("Otra parte", "Otra parte");
+
+    val isShared: Boolean get() = this == SHARED
+
+    companion object {
+        fun fromDb(value: String): ExpenseScope =
+            entries.firstOrNull { it.name == value } ?: SHARED
+    }
+}
+
 data class HouseholdExpense(
     val id: Long,
     val description: String,
@@ -59,6 +80,7 @@ data class HouseholdExpense(
     val notes: String,
     val createdAt: Long,
     val walletHoldingId: Long? = null,
+    val scope: ExpenseScope = ExpenseScope.SHARED,
 )
 
 data class Installment(
@@ -74,6 +96,10 @@ data class Installment(
 /**
  * A row as it impacts the selected month. For credit purchases [monthlyCents] is
  * the installment amount, never the full purchase. For cash/transfer/fund it is the total.
+ *
+ * Credit-card purchases are shown as soon as they are registered, but
+ * [pendingClose] marks the ones whose statement has not closed yet: they are not
+ * added to the month total (nor to the settlement) until the card closing date.
  */
 data class MonthlyExpenseItem(
     val expenseId: Long,
@@ -90,6 +116,17 @@ data class MonthlyExpenseItem(
     val installmentCount: Int?,
     val installmentPaid: Boolean?,
     val creditCardId: Long?,
+    /** Closing date of the statement this installment belongs to (credit purchases only). */
+    val cardClosingDate: LocalDate? = null,
+    /** True when the statement has not closed yet, so this row does not add to the total. */
+    val pendingClose: Boolean = false,
+    /**
+     * True for the "Pagar resumen" expense: it settles card installments that are
+     * already counted, so it is shown but never added to the month total.
+     */
+    val isStatementPayment: Boolean = false,
+    /** Shared expenses enter the split; own / other-party expenses do not. */
+    val scope: ExpenseScope = ExpenseScope.SHARED,
 ) {
     val isInstallment: Boolean get() = installmentNumber != null
     val installmentLabel: String?
@@ -187,9 +224,19 @@ data class HouseholdSummary(
     val directSpendCents: Long,
     val fundSpendCents: Long,
     val totalSpendCents: Long,
+    /** Personal expenses of the current user: shown, never split. */
+    val ownSpendCents: Long = 0L,
+    /** Personal expenses of the other member: shown, never split. */
+    val otherSpendCents: Long = 0L,
     val installmentSpendCents: Long,
     val installmentCount: Int,
     val pendingInstallmentsCents: Long,
+    /** Credit-card rows whose statement has not closed yet: shown but not added to the total. */
+    val pendingCloseCents: Long = 0L,
+    val pendingCloseCount: Int = 0,
+    /** "Pagar resumen" expenses: they settle already-counted installments, so they don't add. */
+    val statementPaymentCents: Long = 0L,
+    val statementPaymentCount: Int = 0,
     val fundContributionsCents: Long,
     val fundWithdrawalsCents: Long,
     val fundBalanceCents: Long,
@@ -200,7 +247,9 @@ data class HouseholdSummary(
     val settlements: List<RegisteredSettlement> = emptyList(),
 ) {
     val hasActivity: Boolean
-        get() = totalSpendCents > 0 || fundContributionsCents > 0 || fundWithdrawalsCents > 0
+        get() = totalSpendCents > 0 || ownSpendCents > 0 || otherSpendCents > 0 ||
+            pendingCloseCents > 0 || statementPaymentCents > 0 ||
+            fundContributionsCents > 0 || fundWithdrawalsCents > 0
 
     val isBalanced: Boolean get() = transfers.isEmpty()
 

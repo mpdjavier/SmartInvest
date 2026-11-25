@@ -2,6 +2,7 @@ package com.smartinvest.domain.engine
 
 import com.smartinvest.core.money.MoneyMath
 import com.smartinvest.domain.model.ExpensePaymentMethod
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HouseholdMember
@@ -38,9 +39,23 @@ object SettlementCalculator {
         fundBalanceCents: Long,
         settlements: List<RegisteredSettlement> = emptyList(),
     ): HouseholdSummary {
-        val fundCovered = expenses.filter { it.paymentMethod == ExpensePaymentMethod.COMMON_FUND }
-        val directExpenses = expenses.filter { it.paymentMethod != ExpensePaymentMethod.COMMON_FUND }
-        val installments = expenses.filter { it.isInstallment }
+        // Credit-card rows whose statement has not closed yet are visible in the list
+        // but do not enter the month total (nor the equalization) until the closing date.
+        // The "Pagar resumen" expense is also excluded: it pays installments that are
+        // already counted, so adding it would double the household spend.
+        val pendingClose = expenses.filter { it.pendingClose && it.scope == ExpenseScope.SHARED }
+        val statementPayments = expenses.filter {
+            it.isStatementPayment && it.scope == ExpenseScope.SHARED
+        }
+        val countedExpenses = expenses.filterNot { it.pendingClose || it.isStatementPayment }
+        // Personal expenses (own / other party) are listed for traceability but never
+        // enter the shared total, the equal split nor the transfers.
+        val sharedExpenses = countedExpenses.filter { it.scope == ExpenseScope.SHARED }
+        val ownExpenses = countedExpenses.filter { it.scope == ExpenseScope.OWN }
+        val otherExpenses = countedExpenses.filter { it.scope == ExpenseScope.OTHER }
+        val fundCovered = sharedExpenses.filter { it.paymentMethod == ExpensePaymentMethod.COMMON_FUND }
+        val directExpenses = sharedExpenses.filter { it.paymentMethod != ExpensePaymentMethod.COMMON_FUND }
+        val installments = sharedExpenses.filter { it.isInstallment }
 
         val directByMember = directExpenses.groupBy { it.paidByMemberId }
             .mapValues { (_, rows) -> rows.sumOf { it.monthlyCents } }
@@ -110,10 +125,16 @@ object SettlementCalculator {
             month = month,
             directSpendCents = directExpenses.sumOf { it.monthlyCents },
             fundSpendCents = fundCovered.sumOf { it.monthlyCents },
-            totalSpendCents = expenses.sumOf { it.monthlyCents },
+            totalSpendCents = sharedExpenses.sumOf { it.monthlyCents },
+            ownSpendCents = ownExpenses.sumOf { it.monthlyCents },
+            otherSpendCents = otherExpenses.sumOf { it.monthlyCents },
             installmentSpendCents = installments.sumOf { it.monthlyCents },
             installmentCount = installments.size,
             pendingInstallmentsCents = installments.filter { it.installmentPaid == false }.sumOf { it.monthlyCents },
+            pendingCloseCents = pendingClose.sumOf { it.monthlyCents },
+            pendingCloseCount = pendingClose.count { it.isInstallment },
+            statementPaymentCents = statementPayments.sumOf { it.monthlyCents },
+            statementPaymentCount = statementPayments.size,
             fundContributionsCents = fundMovements
                 .filter { it.type == FundMovementType.CONTRIBUTION }
                 .sumOf { it.amountCents },

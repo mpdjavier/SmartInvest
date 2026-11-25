@@ -7,6 +7,7 @@ import com.smartinvest.domain.model.ExpenseMonthBucket
 import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseRecord
 import com.smartinvest.domain.model.ExpenseReport
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
 
@@ -15,6 +16,8 @@ import com.smartinvest.domain.model.HouseholdMember
  * so the numbers shown on screen and exported to CSV always come from the same rules.
  */
 object ExpenseReportEngine {
+
+    private const val FUND_BUCKET_KEY = "fund"
 
     fun filter(
         records: List<ExpenseRecord>,
@@ -48,6 +51,9 @@ object ExpenseReportEngine {
         val monthBuckets = monthBuckets(records)
         val installments = records.filter { it.isInstallment }
         val direct = records.filterNot { it.isInstallment }
+        val shared = records.filter { it.scope == ExpenseScope.SHARED }
+        val own = records.filter { it.scope == ExpenseScope.OWN }
+        val other = records.filter { it.scope == ExpenseScope.OTHER }
 
         return ExpenseReport(
             totalCents = total,
@@ -58,6 +64,9 @@ object ExpenseReportEngine {
             directCents = direct.sumOf { it.impactCents },
             installmentCents = installments.sumOf { it.impactCents },
             installmentCount = installments.size,
+            sharedCents = shared.sumOf { it.impactCents },
+            ownCents = own.sumOf { it.impactCents },
+            otherCents = other.sumOf { it.impactCents },
             largest = records.maxByOrNull { it.impactCents },
             byCategory = buckets(
                 records = records,
@@ -76,9 +85,21 @@ object ExpenseReportEngine {
             byMember = buckets(
                 records = records,
                 total = total,
-                key = { it.paidByMemberId.toString() },
+                // Fund-covered expenses are paid by the shared pool, not by the member
+                // who recorded them. Showing them separately matches the settlement.
+                key = { record ->
+                    if (record.paymentMethod == ExpensePaymentMethod.COMMON_FUND) {
+                        FUND_BUCKET_KEY
+                    } else {
+                        record.paidByMemberId.toString()
+                    }
+                },
                 label = { record ->
-                    members[record.paidByMemberId]?.name ?: "Integrante eliminado"
+                    if (record.paymentMethod == ExpensePaymentMethod.COMMON_FUND) {
+                        "Fondo común"
+                    } else {
+                        members[record.paidByMemberId]?.name ?: "Integrante eliminado"
+                    }
                 },
             ),
             monthly = monthBuckets,

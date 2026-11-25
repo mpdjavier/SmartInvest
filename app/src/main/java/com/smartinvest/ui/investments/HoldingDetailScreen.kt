@@ -54,12 +54,16 @@ import androidx.lifecycle.viewModelScope
 import com.smartinvest.core.money.MoneyParser
 import com.smartinvest.core.time.DateUtils
 import com.smartinvest.domain.engine.BrokerMovementImporter
+import com.smartinvest.domain.engine.DollarOpportunityCostEngine
+import com.smartinvest.domain.engine.OfficialDollarComparison
+import com.smartinvest.domain.engine.OfficialDollarMovement
 import com.smartinvest.domain.engine.PortfolioReconciliationEngine
 import com.smartinvest.domain.model.AssetType
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.HoldingMovement
 import com.smartinvest.domain.model.HoldingMovementType
+import com.smartinvest.domain.model.OfficialDollarPoint
 import com.smartinvest.domain.repository.InvestmentRepository
 import com.smartinvest.ui.components.AmountInput
 import com.smartinvest.ui.components.ConfirmDialog
@@ -84,15 +88,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
 
 data class HoldingDetailUiState(
     val holding: Holding? = null,
     val movements: List<HoldingMovement> = emptyList(),
+    val dollarComparison: OfficialDollarComparison? = null,
+    val dollarLoading: Boolean = false,
+    val dollarError: String? = null,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val message: String? = null,
@@ -118,18 +128,76 @@ class HoldingDetailViewModel @Inject constructor(
     private val message = MutableStateFlow<String?>(null)
     private val error = MutableStateFlow<String?>(null)
     private val savedTick = MutableStateFlow(0L)
+    private val dollarSeries = MutableStateFlow(DollarSeriesState())
+
+    private data class DollarSeriesState(
+        val points: List<OfficialDollarPoint> = emptyList(),
+        val isLoading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private data class DetailData(
+        val holding: Holding?,
+        val movements: List<HoldingMovement>,
+        val dollarComparison: OfficialDollarComparison?,
+        val dollarLoading: Boolean,
+        val dollarError: String?,
+    )
+
+    init {
+        loadOfficialDollarHistory()
+    }
 
     private val data = combine(
         investments.observeHoldings(),
         investments.observeHoldingMovements(holdingId),
-    ) { holdings, movements ->
-        holdings.firstOrNull { it.id == holdingId } to movements
+        investments.observeFxRates(),
+        investments.observeAllQuotes(),
+        dollarSeries,
+    ) { holdings, movements, fxRates, allQuotes, dollar ->
+        val holding = holdings.firstOrNull { it.id == holdingId }
+        val seriesFx = dollar.points.lastOrNull()?.sell?.takeIf { it > 0.0 }
+        val liveFx = fxRates
+            .firstOrNull { it.house.equals("oficial", ignoreCase = true) }
+            ?.sell
+            ?.takeIf { it > 0.0 }
+        val seriesIsToday = dollar.points.lastOrNull()?.date == DateUtils.today()
+        val currentFx = when {
+            seriesIsToday && seriesFx != null -> seriesFx
+            liveFx != null -> liveFx
+            else -> seriesFx ?: 0.0
+        }
+        val comparison = holding?.let { asset ->
+            val assetQuotes = if (asset.marketKey.isNotBlank()) {
+                allQuotes.filter { it.marketKey == asset.marketKey }
+            } else {
+                emptyList()
+            }
+            DollarOpportunityCostEngine.compare(
+                movements = movements,
+                currentValueCents = asset.currentValueCents,
+                currency = asset.currency,
+                series = dollar.points,
+                currentFx = currentFx,
+                quotes = assetQuotes,
+            )
+        }
+        DetailData(
+            holding = holding,
+            movements = movements,
+            dollarComparison = comparison,
+            dollarLoading = dollar.isLoading,
+            dollarError = dollar.error,
+        )
     }
 
-    val uiState = combine(data, working, message, error, savedTick) { pair, isWorking, msg, err, tick ->
+    val uiState = combine(data, working, message, error, savedTick) { detail, isWorking, msg, err, tick ->
         HoldingDetailUiState(
-            holding = pair.first,
-            movements = pair.second,
+            holding = detail.holding,
+            movements = detail.movements,
+            dollarComparison = detail.dollarComparison,
+            dollarLoading = detail.dollarLoading,
+            dollarError = detail.dollarError,
             isLoading = false,
             isSaving = isWorking,
             message = msg,
@@ -137,6 +205,29 @@ class HoldingDetailViewModel @Inject constructor(
             savedTick = tick,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HoldingDetailUiState())
+
+    fun retryOfficialDollarHistory() {
+        if (dollarSeries.value.isLoading) return
+        loadOfficialDollarHistory()
+    }
+
+    private fun loadOfficialDollarHistory() {
+        viewModelScope.launch {
+            dollarSeries.update { it.copy(isLoading = true, error = null) }
+            investments.officialDollarHistory()
+                .onSuccess { points ->
+                    dollarSeries.value = DollarSeriesState(points = points)
+                }
+                .onFailure { err ->
+                    dollarSeries.update {
+                        it.copy(
+                            isLoading = false,
+                            error = err.message ?: "No se pudo obtener la serie del dólar oficial",
+                        )
+                    }
+                }
+        }
+    }
 
     fun addMovement(type: HoldingMovementType, amountText: String, date: LocalDate, note: String) {
         if (working.value) return
@@ -398,6 +489,50 @@ fun HoldingDetailScreen(
             }
         }
 
+        if (state.dollarLoading) {
+            item {
+                SmartCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Sky,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Calculando la alternativa en dólar oficial…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        state.dollarComparison?.let { comparison ->
+            item {
+                DollarComparisonCard(
+                    comparison = comparison,
+                    money = money,
+                    signedMoney = signedMoney,
+                )
+            }
+        }
+
+        state.dollarError?.let { err ->
+            item {
+                Column {
+                    InfoBanner(
+                        "No se pudo obtener la serie del dólar oficial: $err",
+                        color = Rose,
+                    )
+                    TextButton(onClick = viewModel::retryOfficialDollarHistory) {
+                        Text("Reintentar")
+                    }
+                }
+            }
+        }
+
         if (state.movements.isEmpty()) {
             item {
                 EmptyState(
@@ -408,6 +543,9 @@ fun HoldingDetailScreen(
                 )
             }
         } else {
+            val dollarByMovement = state.dollarComparison?.movements
+                ?.associateBy { it.movementId }
+                .orEmpty()
             item {
                 SectionHeader(
                     title = "Histórico",
@@ -418,6 +556,7 @@ fun HoldingDetailScreen(
                 MovementRow(
                     movement = movement,
                     signedMoney = signedMoney,
+                    dollarDetail = dollarByMovement[movement.id],
                     onDelete = { pendingDelete = movement },
                 )
             }
@@ -557,9 +696,141 @@ private fun MovementEditorDialog(
 }
 
 @Composable
+private fun DollarComparisonCard(
+    comparison: OfficialDollarComparison,
+    money: (Long) -> String,
+    signedMoney: (Long) -> String,
+) {
+    val accent = if (comparison.beatsDollar) Emerald else Rose
+    val dollars = comparison.netUsdCents
+    val gap = abs(comparison.differenceCents)
+    val dollarPctText = Fmt.signedPercent(comparison.dollarReturnPercent, 2)
+    val assetPctText = Fmt.signedPercent(comparison.assetReturnPercent, 2)
+    SmartCard {
+        SectionHeader(
+            title = "¿Te convino el activo o el dólar oficial?",
+            subtitle = "Rendimiento en pesos vs. haber comprado dólar oficial en cada fecha",
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Con dólares hubieses ganado un $dollarPctText mientras que en pesos ganaste un $assetPctText",
+            style = MaterialTheme.typography.titleMedium,
+            color = accent,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatTile(
+                label = "Con dólares (oficial)",
+                value = dollarPctText,
+                caption = signedMoney(comparison.dollarGainCents),
+                accent = Sky,
+                modifier = Modifier.weight(1f),
+            )
+            StatTile(
+                label = "En pesos (activo)",
+                value = assetPctText,
+                caption = signedMoney(comparison.assetGainCents),
+                accent = accent,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (comparison.beatsDollar) {
+                "Con el activo tenés ${money(comparison.actualValueCents)}. " +
+                    "Si hubieras comprado dólar oficial con la misma plata, hoy tendrías " +
+                    "${money(comparison.dollarValueTodayCents)}. Ganaste ${money(gap)} " +
+                    "(${Fmt.signedPercent(comparison.differencePercent, 2)} vs. dólar)."
+            } else {
+                "Con el activo tenés ${money(comparison.actualValueCents)}. " +
+                    "Si hubieras comprado dólar oficial con la misma plata, hoy tendrías " +
+                    "${money(comparison.dollarValueTodayCents)}. Perdiste ${money(gap)} " +
+                    "(${Fmt.signedPercent(comparison.differencePercent, 2)} vs. dólar)."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(10.dp))
+        HeroAmountText(signedMoney(comparison.differenceCents), color = accent)
+        Text(
+            if (comparison.beatsDollar) {
+                "Diferencia a tu favor vs. haber comprado dólar oficial"
+            } else {
+                "Diferencia en contra vs. haber comprado dólar oficial"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = accent,
+        )
+        ThinDivider()
+        KeyValueRow(
+            label = "Capital neto aportado",
+            value = money(comparison.netInvestedCents),
+        )
+        KeyValueRow(
+            label = "Monto promedio por movimiento (${comparison.movements.size})",
+            value = money(comparison.averageMovementAmountCents),
+        )
+        KeyValueRow(
+            label = "Rendimiento total ponderado (USD vs. ARS)",
+            value = "$dollarPctText vs. $assetPctText",
+            valueColor = accent,
+            strong = true,
+        )
+        if (comparison.movements.size > 1) {
+            KeyValueRow(
+                label = "Promedio simple de % parciales",
+                value = "Dólar ${Fmt.signedPercent(comparison.averagePartialDollarPercent, 2)} · " +
+                    "Pesos ${Fmt.signedPercent(comparison.averagePartialAssetPercent, 2)}",
+                valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ThinDivider()
+        KeyValueRow(
+            label = "Valor actual del activo",
+            value = "${money(comparison.actualValueCents)} (${signedMoney(comparison.assetGainCents)})",
+        )
+        KeyValueRow(
+            label = "Dólares oficiales netos",
+            value = Fmt.usd(dollars),
+            valueColor = Sky,
+        )
+        KeyValueRow(
+            label = "Esos dólares valen hoy",
+            value = "${money(comparison.dollarValueTodayCents)} (${signedMoney(comparison.dollarGainCents)})",
+            valueColor = Sky,
+        )
+        KeyValueRow(
+            label = "Diferencia (activo − dólar oficial)",
+            value = "${signedMoney(comparison.differenceCents)} (${Fmt.signedPercent(comparison.differencePercent, 2)})",
+            valueColor = accent,
+            strong = true,
+        )
+        ThinDivider()
+        KeyValueRow(
+            label = "Dólar oficial hoy",
+            value = formatFx(comparison.currentFx),
+        )
+        KeyValueRow(
+            label = "Dólar al primer movimiento (${Fmt.shortDate(comparison.movements.first().date)})",
+            value = "${formatFx(comparison.firstFx)} (${Fmt.signedPercent(comparison.fxGrowthPercent, 2)})",
+            valueColor = if (comparison.fxGrowthPercent >= 0.0) Emerald else Rose,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Cada movimiento muestra cuánto hubieses ganado con dólar oficial desde su fecha " +
+                "y cuánto rindió en pesos dentro del activo. El total promedia montos y pondera " +
+                "los porcentajes parciales sobre el capital neto invertido.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun MovementRow(
     movement: HoldingMovement,
     signedMoney: (Long) -> String,
+    dollarDetail: OfficialDollarMovement?,
     onDelete: () -> Unit,
 ) {
     val color = if (movement.isIncome) Emerald else Rose
@@ -594,6 +865,33 @@ private fun MovementRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            dollarDetail?.let { detail ->
+                val usdCents = abs(detail.usdCents)
+                val todayDollarCents = abs(detail.valueTodayCents)
+                val todayAssetCents = abs(detail.assetValueTodayCents)
+                val rowAccent = if (detail.beatsDollar) Emerald else Rose
+                Text(
+                    "Con dólares hubieses ganado un ${Fmt.signedPercent(detail.fxGrowthPercent, 1)} " +
+                        "mientras que en pesos ganaste un ${Fmt.signedPercent(detail.assetReturnPercent, 1)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = rowAccent,
+                )
+                Text(
+                    buildString {
+                        append("Dólar oficial ")
+                        append(formatFx(detail.fxAtDate))
+                        append(" · ")
+                        append(if (detail.isIncome) "US$ " else "vendidos US$ ")
+                        append(formatUsd(usdCents))
+                        append(" = hoy ")
+                        append(Fmt.ars(todayDollarCents))
+                        append(" · en activo hoy ")
+                        append(Fmt.ars(todayAssetCents))
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Sky,
+                )
+            }
         }
         Text(
             signedMoney(if (movement.isIncome) movement.amountCents else -movement.amountCents),
@@ -615,9 +913,16 @@ private fun MovementRow(
     }
 }
 
+private fun formatFx(value: Double): String =
+    String.format(Locale.forLanguageTag("es-AR"), "$ %,.2f", value)
+
+private fun formatUsd(cents: Long): String =
+    String.format(Locale.forLanguageTag("es-AR"), "%,.2f", abs(cents) / 100.0)
+
 private fun assetColor(type: AssetType): Color = when (type) {
     AssetType.LECAP, AssetType.BONCAP -> Emerald
     AssetType.BOND, AssetType.DOLAR_MEP -> Sky
+    AssetType.SOVEREIGN_BOND -> Emerald
     AssetType.FCI -> Violet
     AssetType.CEDEAR, AssetType.CRYPTO -> Amber
     AssetType.OTHER -> Sky

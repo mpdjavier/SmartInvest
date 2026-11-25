@@ -66,6 +66,7 @@ object LiquiditySources {
             }
             AssetType.LECAP, AssetType.BONCAP -> Triple(LiquidityTier.LECAP, 1, "Venta en bróker (T+1)")
             AssetType.BOND -> Triple(LiquidityTier.LECAP, 1, "Venta en bróker (T+1)")
+            AssetType.SOVEREIGN_BOND -> Triple(LiquidityTier.OTHER, 1, "Venta en bróker (T+1)")
             AssetType.DOLAR_MEP -> Triple(LiquidityTier.USD_HARD_CURRENCY, 1, "MEP a pesos (T+1)")
             AssetType.CEDEAR -> Triple(LiquidityTier.OTHER, 2, "Liquidación CEDEAR (T+2)")
             AssetType.CRYPTO -> Triple(LiquidityTier.OTHER, 0, "Stablecoin / exchange")

@@ -2,6 +2,7 @@ package com.smartinvest.domain.repository
 
 import com.smartinvest.domain.model.ComparaTasasCatalog
 import com.smartinvest.domain.model.CurrencyCode
+import com.smartinvest.domain.model.DollarSeriesKind
 import com.smartinvest.domain.model.FxRate
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.HoldingMovement
@@ -9,6 +10,7 @@ import com.smartinvest.domain.model.HoldingMovementType
 import com.smartinvest.domain.model.InstrumentQuote
 import com.smartinvest.domain.model.MacroMarketSnapshot
 import com.smartinvest.domain.model.MarketSyncOutcome
+import com.smartinvest.domain.model.OfficialDollarPoint
 import com.smartinvest.domain.model.PortfolioSnapshot
 import com.smartinvest.domain.model.PortfolioValuation
 import com.smartinvest.domain.model.QuoteUnit
@@ -65,6 +67,16 @@ interface InvestmentRepository {
         quoteUnit: QuoteUnit = QuoteUnit.PER_UNIT,
     ): Result<Int>
     suspend fun refreshDollarRates(): Result<Unit>
+    /**
+     * Daily official dollar series ($/USD sell) used to compare a holding against
+     * the alternative of having bought official dollars with the same cash flows.
+     */
+    suspend fun officialDollarHistory(): Result<List<OfficialDollarPoint>>
+    /**
+     * Daily history for the requested dollar series (official, blue, MEP or
+     * wholesale). Used by the seasonality study and the official comparison.
+     */
+    suspend fun dollarHistory(kind: DollarSeriesKind): Result<List<OfficialDollarPoint>>
     /**
      * Fetches the alternative macro market series (country risk, MEP/wholesale/blue
      * and 30-day fixed-term rates), persists them and returns the snapshot. When

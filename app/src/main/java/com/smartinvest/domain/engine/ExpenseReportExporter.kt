@@ -35,6 +35,7 @@ object ExpenseReportExporter {
             "Descripción",
             "Categoría",
             "Integrante",
+            "Tipo",
             "Medio de pago",
             "Tarjeta",
             "Cuota",
@@ -51,6 +52,7 @@ object ExpenseReportExporter {
                     record.description,
                     categories[record.categoryId]?.let { "${it.emoji} ${it.name}" } ?: "Sin categoría",
                     members[record.paidByMemberId]?.name ?: "Integrante eliminado",
+                    record.scope.label,
                     record.paymentMethod.label,
                     record.creditCardId?.let { cards[it]?.name }.orEmpty(),
                     record.installmentLabel.orEmpty(),
@@ -63,6 +65,7 @@ object ExpenseReportExporter {
             "",
             "",
             "TOTAL",
+            "",
             "",
             "",
             "",
@@ -91,6 +94,13 @@ object ExpenseReportExporter {
         appendLine("Movimientos: ${report.count} (${report.monthsConsidered} meses)")
         appendLine("Promedio por mes: ${MoneyFormatter.ars(report.averagePerMonthCents)}")
         appendLine("Ticket promedio: ${MoneyFormatter.ars(report.averageTicketCents)}")
+        appendLine("Compartido: ${MoneyFormatter.ars(report.sharedCents)}")
+        if (report.ownCents > 0L) {
+            appendLine("Propios: ${MoneyFormatter.ars(report.ownCents)}")
+        }
+        if (report.otherCents > 0L) {
+            appendLine("Otra parte: ${MoneyFormatter.ars(report.otherCents)}")
+        }
         report.largest?.let {
             appendLine("Mayor gasto: ${it.description} · ${MoneyFormatter.ars(it.impactCents)}")
         }

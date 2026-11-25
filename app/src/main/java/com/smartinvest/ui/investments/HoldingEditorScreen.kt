@@ -41,8 +41,12 @@ import com.smartinvest.core.money.MoneyParser
 import com.smartinvest.core.money.QuantityParser
 import com.smartinvest.data.network.MarketPresets
 import com.smartinvest.domain.model.AssetType
+import com.smartinvest.domain.model.BondAmortizationKind
+import com.smartinvest.domain.model.BondLaw
+import com.smartinvest.domain.model.CouponFrequency
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.QuoteUnit
+import com.smartinvest.domain.model.SovereignBondCatalog
 import com.smartinvest.ui.components.AmountInput
 import com.smartinvest.ui.components.ChipRow
 import com.smartinvest.ui.components.DateField
@@ -69,6 +73,7 @@ fun HoldingEditorScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showDatePicker by remember { mutableStateOf(false) }
+    var showFirstCouponPicker by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -115,6 +120,40 @@ fun HoldingEditorScreen(
                         showDatePicker = false
                     },
                 ) { Text("Sin vencimiento") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    if (showFirstCouponPicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = (state.firstCoupon ?: java.time.LocalDate.now())
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showFirstCouponPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            viewModel.setFirstCoupon(
+                                Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate(),
+                            )
+                        }
+                        showFirstCouponPicker = false
+                    },
+                ) { Text("Aceptar") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setFirstCoupon(null)
+                        showFirstCouponPicker = false
+                    },
+                ) { Text("Sin fecha") }
             },
         ) {
             DatePicker(state = pickerState)
@@ -235,6 +274,119 @@ fun HoldingEditorScreen(
                         color = Sky,
                     )
                 }
+            }
+        }
+
+        if (state.assetType == AssetType.SOVEREIGN_BOND) {
+            val catalogProfile = SovereignBondCatalog.profileFor(state.symbol)
+            SmartCard {
+                SectionHeader(
+                    title = "Estructura del bono",
+                    subtitle = "Cupones, amortización y ley para calcular TIR, paridad y calendario",
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Tenencia a finish (valuar por TIR)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            "En lugar de computar el precio diario de mercado, computa el estimado según tu TIR (sin subas y bajas del mercado).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(
+                        checked = state.holdToMaturity,
+                        onCheckedChange = viewModel::setHoldToMaturity,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (catalogProfile != null && !state.hasBondProfile) {
+                    InfoBanner(
+                        "Estructura precargada desde Rava para ${state.symbol}: " +
+                            "${catalogProfile.customFlows.size} pagos, vencimiento " +
+                            "${catalogProfile.maturityDate?.let(Fmt::longDate) ?: "—"}. " +
+                            "Dejá estos campos vacíos para usarla.",
+                        color = Sky,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = state.couponRateText,
+                        onValueChange = { value ->
+                            if (value.isEmpty() || value.all { it.isDigit() || it == ',' || it == '.' }) {
+                                viewModel.setCouponRate(value)
+                            }
+                        },
+                        label = { Text("Cupón anual %") },
+                        placeholder = { Text("6,0") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = state.residualText,
+                        onValueChange = { value ->
+                            if (value.isEmpty() || value.all { it.isDigit() || it == ',' || it == '.' }) {
+                                viewModel.setResidual(value)
+                            }
+                        },
+                        label = { Text("Residual %") },
+                        placeholder = { Text("100") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                DropdownField(
+                    label = "Frecuencia de cupón",
+                    selected = state.bondFrequency,
+                    options = CouponFrequency.entries,
+                    optionLabel = { it.label },
+                    onSelect = viewModel::setBondFrequency,
+                )
+                Spacer(Modifier.height(8.dp))
+                DropdownField(
+                    label = "Amortización",
+                    selected = state.bondAmortization,
+                    options = listOf(BondAmortizationKind.BULLET, BondAmortizationKind.LINEAR),
+                    optionLabel = { it.label },
+                    onSelect = viewModel::setBondAmortization,
+                )
+                Spacer(Modifier.height(8.dp))
+                DropdownField(
+                    label = "Ley / jurisdicción",
+                    selected = state.bondLaw,
+                    options = BondLaw.entries,
+                    optionLabel = { it.label },
+                    onSelect = viewModel::setBondLaw,
+                )
+                Spacer(Modifier.height(8.dp))
+                DateField(
+                    label = "Primer cupón (opcional)",
+                    value = state.firstCoupon?.let(Fmt::longDate) ?: "Se calcula desde el vencimiento",
+                    onClick = { showFirstCouponPicker = true },
+                )
+                if (state.hasBondProfile) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = viewModel::clearBondProfile) {
+                        Text("Usar estructura precargada / limpiar", color = Sky)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "El cupón se calcula sobre el residual. Con amortización bullet el capital " +
+                        "se paga al vencimiento; con lineal se reparte en partes iguales entre los " +
+                        "próximos cupones. Para AL30D/GD30D/GD35D la biblioteca usa los flujos exactos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

@@ -42,6 +42,8 @@ data class MarketPreset(
     val marketKey: String,
     /** Redemption delay in days (FCIs). */
     val settlementDays: Int = 1,
+    /** Maturity date for bonds / letters, when known. */
+    val maturityDate: LocalDate? = null,
 )
 
 object MarketPresets {
@@ -68,19 +70,51 @@ object MarketPresets {
             label = "AO27D (Bono USD)",
             symbol = "AO27D",
             name = "Bonar 2027 U\$S",
-            assetType = AssetType.BOND,
+            assetType = AssetType.SOVEREIGN_BOND,
             currency = CurrencyCode.USD,
             quoteUnit = QuoteUnit.PER_100_NOMINAL,
             marketKey = "rava:AO27D",
+            maturityDate = LocalDate.of(2027, 10, 29),
         ),
         MarketPreset(
-            label = "AO27 (Bono ARS)",
+            label = "AL30D (Bono USD)",
+            symbol = "AL30D",
+            name = "Bono USD 2030 Ley Argentina",
+            assetType = AssetType.SOVEREIGN_BOND,
+            currency = CurrencyCode.USD,
+            quoteUnit = QuoteUnit.PER_100_NOMINAL,
+            marketKey = "rava:AL30D",
+            maturityDate = LocalDate.of(2030, 7, 9),
+        ),
+        MarketPreset(
+            label = "GD30D (Global USD)",
+            symbol = "GD30D",
+            name = "Global 2030 Ley Nueva York",
+            assetType = AssetType.SOVEREIGN_BOND,
+            currency = CurrencyCode.USD,
+            quoteUnit = QuoteUnit.PER_100_NOMINAL,
+            marketKey = "rava:GD30D",
+            maturityDate = LocalDate.of(2030, 7, 9),
+        ),
+        MarketPreset(
+            label = "GD35D (Global USD)",
+            symbol = "GD35D",
+            name = "Global 2035 Ley Nueva York",
+            assetType = AssetType.SOVEREIGN_BOND,
+            currency = CurrencyCode.USD,
+            quoteUnit = QuoteUnit.PER_100_NOMINAL,
+            marketKey = "rava:GD35D",
+            maturityDate = LocalDate.of(2035, 7, 10),
+        ),
+        MarketPreset(
+            label = "AO27 (Bono ARS · Flujos USD)",
             symbol = "AO27",
             name = "Bonar 2027 \$",
-            assetType = AssetType.BOND,
+            assetType = AssetType.SOVEREIGN_BOND,
             currency = CurrencyCode.ARS,
             quoteUnit = QuoteUnit.PER_100_NOMINAL,
             marketKey = "rava:AO27",
+            maturityDate = LocalDate.of(2027, 10, 29),
         ),
         MarketPreset(
             label = "SPY (CEDEAR)",

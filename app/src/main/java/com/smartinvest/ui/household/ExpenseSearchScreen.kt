@@ -50,6 +50,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smartinvest.domain.model.ExpensePeriod
 import com.smartinvest.domain.model.ExpenseRecord
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
 import com.smartinvest.ui.components.ChipRow
@@ -273,12 +274,17 @@ private fun ExpenseResultRow(
                     }
                 }
             }
-            if (record.isInstallment || cardName != null) {
+            if (record.isInstallment || cardName != null || record.scope != ExpenseScope.SHARED) {
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (record.scope == ExpenseScope.OWN) {
+                        TagPill("Propio", Sky)
+                    } else if (record.scope == ExpenseScope.OTHER) {
+                        TagPill("Otra parte", Amber)
+                    }
                     record.installmentLabel?.let { TagPill(it, Amber) }
                     cardName?.let { TagPill(it, Sky) }
                     if (record.totalCents != record.impactCents) {

@@ -1,6 +1,7 @@
 package com.smartinvest.domain.engine
 
 import com.smartinvest.domain.model.ExpensePaymentMethod
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HouseholdMember
@@ -25,6 +26,7 @@ class SettlementCalculatorTest {
         cents: Long,
         method: ExpensePaymentMethod = ExpensePaymentMethod.CASH,
         installment: Boolean = false,
+        pendingClose: Boolean = false,
     ) = MonthlyExpenseItem(
         expenseId = id,
         installmentId = if (installment) id * 10 else null,
@@ -40,6 +42,8 @@ class SettlementCalculatorTest {
         installmentCount = if (installment) 6 else null,
         installmentPaid = null,
         creditCardId = if (installment) 1 else null,
+        cardClosingDate = if (pendingClose) LocalDate.of(2025, 5, 25) else null,
+        pendingClose = pendingClose,
     )
 
     @Test
@@ -240,5 +244,61 @@ class SettlementCalculatorTest {
         assertEquals(15_000_00L, summary.transfers.first().amountCents)
         assertEquals(-15_000_00L, summary.members.first { it.memberId == mom.id }.differenceCents)
         assertEquals(15_000_00L, summary.members.first { it.memberId == me.id }.differenceCents)
+    }
+
+    @Test
+    fun `credit installments pending card closing do not enter the month total`() {
+        val expenses = listOf(
+            expense(1, me.id, 60_000_00),
+            expense(2, mom.id, 20_000_00),
+            expense(3, mom.id, 90_000_00, ExpensePaymentMethod.CREDIT, installment = true, pendingClose = true),
+        )
+        val summary = SettlementCalculator.calculate(month, listOf(me, mom), expenses, emptyList(), 0)
+
+        // The pending-close card row is visible but does not add to the total or the split.
+        assertEquals(80_000_00L, summary.totalSpendCents)
+        assertEquals(0L, summary.installmentSpendCents)
+        assertEquals(0, summary.installmentCount)
+        assertEquals(90_000_00L, summary.pendingCloseCents)
+        assertEquals(1, summary.pendingCloseCount)
+        assertEquals(40_000_00L, summary.fairShareCents)
+        assertEquals(20_000_00L, summary.transfers.first().amountCents)
+        assertTrue(summary.hasActivity)
+    }
+
+    @Test
+    fun `card statement payment does not add to the month total`() {
+        val expenses = listOf(
+            expense(1, me.id, 60_000_00),
+            expense(2, mom.id, 20_000_00),
+            expense(3, me.id, 247_282_15, ExpensePaymentMethod.WALLET_FCI).copy(isStatementPayment = true),
+        )
+        val summary = SettlementCalculator.calculate(month, listOf(me, mom), expenses, emptyList(), 0)
+
+        // Paying the statement settles installments that are already counted, so it is
+        // visible in the month but never added to the total or the split.
+        assertEquals(80_000_00L, summary.totalSpendCents)
+        assertEquals(247_282_15L, summary.statementPaymentCents)
+        assertEquals(1, summary.statementPaymentCount)
+        assertEquals(40_000_00L, summary.fairShareCents)
+        assertEquals(20_000_00L, summary.transfers.first().amountCents)
+        assertTrue(summary.hasActivity)
+    }
+
+    @Test
+    fun `own and other party expenses are tracked separately and never divided`() {
+        val expenses = listOf(
+            expense(1, me.id, 60_000_00),
+            expense(2, mom.id, 20_000_00),
+            expense(3, me.id, 35_000_00).copy(scope = ExpenseScope.OWN),
+            expense(4, mom.id, 15_000_00, ExpensePaymentMethod.CASH).copy(scope = ExpenseScope.OTHER),
+        )
+        val summary = SettlementCalculator.calculate(month, listOf(me, mom), expenses, emptyList(), 0)
+
+        assertEquals(80_000_00L, summary.totalSpendCents)
+        assertEquals(35_000_00L, summary.ownSpendCents)
+        assertEquals(15_000_00L, summary.otherSpendCents)
+        assertEquals(40_000_00L, summary.fairShareCents)
+        assertEquals(20_000_00L, summary.transfers.single().amountCents)
     }
 }

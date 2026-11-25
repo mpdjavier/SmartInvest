@@ -13,6 +13,7 @@ import com.smartinvest.data.local.dao.InstallmentDao
 import com.smartinvest.data.local.dao.MemberDao
 import com.smartinvest.data.local.dao.SettlementDao
 import com.smartinvest.data.local.entity.CategoryEntity
+import com.smartinvest.data.local.entity.CreditCardEntity
 import com.smartinvest.data.local.entity.ExpenseEntity
 import com.smartinvest.data.local.entity.FundMovementEntity
 import com.smartinvest.data.local.entity.HoldingMovementEntity
@@ -30,6 +31,7 @@ import com.smartinvest.domain.engine.InstallmentEngine
 import com.smartinvest.domain.model.CreditCard
 import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseRecord
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HoldingMovementType
@@ -87,9 +89,33 @@ class HouseholdRepositoryImpl @Inject constructor(
     override fun observeMonthlyExpenses(month: YearMonth): Flow<List<MonthlyExpenseItem>> {
         val cash = expenseDao.observeCashForMonth(month.toString())
         val installments = expenseDao.observeInstallmentRows(month.toString())
-        return combine(cash, installments) { cashRows, installmentRows ->
-            val items = cashRows.map { it.toMonthlyItem(month) } +
-                installmentRows.map { it.toMonthlyItem() }
+        return combine(cash, installments, cardDao.observeAll()) { cashRows, installmentRows, cardRows ->
+            val today = DateUtils.today()
+            val currentMonth = YearMonth.from(today)
+            val cardsById = cardRows.associateBy { it.id }
+            val items = cashRows.map { row ->
+                row.toMonthlyItem(
+                    month = month,
+                    isStatementPayment = isCardStatementPayment(
+                        description = row.description,
+                        paymentMethod = row.paymentMethod,
+                        cards = cardRows,
+                    ),
+                )
+            } +
+                installmentRows.map { row ->
+                    val card = row.creditCardId?.let(cardsById::get)
+                    val closingDate = card?.let { CardCycleResolver.closingDate(month, it.closingDay) }
+                    // Only the running month waits for the closing date: past statements are
+                    // already closed and future months keep their full projected installments.
+                    val pendingClose = month == currentMonth &&
+                        closingDate != null &&
+                        today.isBefore(closingDate)
+                    row.toMonthlyItem(
+                        cardClosingDate = closingDate,
+                        pendingClose = pendingClose,
+                    )
+                }
             items
                 // A given expense can only impact the month once. This also protects
                 // the LazyColumn keys if a restored backup carries stray installments.
@@ -102,9 +128,45 @@ class HouseholdRepositoryImpl @Inject constructor(
         expenseDao.observeDescriptions().flowOn(io)
 
     override fun observeExpenseRecords(range: YearMonthRange): Flow<List<ExpenseRecord>> =
-        expenseDao.observeExpenseRecords(range.from.toString(), range.to.toString())
-            .mapEach { it.toDomain() }
-            .flowOn(io)
+        combine(
+            expenseDao.observeExpenseRecords(range.from.toString(), range.to.toString()),
+            cardDao.observeAll(),
+        ) { rows, cards ->
+            rows.asSequence()
+                .filterNot { row ->
+                    isCardStatementPayment(
+                        description = row.description,
+                        paymentMethod = ExpensePaymentMethod.fromDb(row.paymentMethod),
+                        cards = cards,
+                    )
+                }
+                .map { it.toDomain() }
+                .toList()
+        }.flowOn(io)
+
+    /**
+     * A "Pagar resumen" expense settles card installments that were already recorded,
+     * so counting it again would double the household spend. It is recognized by the
+     * generated description ("Resumen <tarjeta>") plus the matching card name.
+     */
+    private fun isCardStatementPayment(
+        description: String,
+        paymentMethod: ExpensePaymentMethod,
+        cards: List<CreditCardEntity>,
+    ): Boolean {
+        if (paymentMethod == ExpensePaymentMethod.CREDIT) return false
+        val clean = description.trim()
+        if (!clean.startsWith("Resumen ", ignoreCase = true)) return false
+        val label = clean.substringAfter(' ', "").trim()
+        if (label.equals("de tarjeta", ignoreCase = true)) return true
+        return cards.any { card ->
+            val name = card.name.trim()
+            name.isNotBlank() && (
+                clean.contains(name, ignoreCase = true) ||
+                    (label.isNotBlank() && name.contains(label, ignoreCase = true))
+                )
+        }
+    }
 
     override fun observeFundMovements(month: YearMonth): Flow<List<FundMovement>> =
         fundDao.observeForMonth(month.toString())
@@ -200,6 +262,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             walletValueDeltaCents = entity.walletValueDeltaCents,
             isRecurring = entity.isRecurring,
             recurrenceMonths = entity.recurrenceMonths,
+            scope = entity.scope,
         )
     }
 
@@ -233,6 +296,9 @@ class HouseholdRepositoryImpl @Inject constructor(
         val member = memberDao.getById(input.paidByMemberId) ?: error("Integrante inexistente")
         val category = categoryDao.getById(input.categoryId) ?: error("Categoría inexistente")
         require(!category.isArchived) { "La categoría está archivada" }
+        require(input.scope != ExpenseScope.OTHER || input.paymentMethod == ExpensePaymentMethod.CASH) {
+            "Los gastos de la otra parte se registran solo en efectivo"
+        }
         val recurrenceMonths = if (input.isRecurring) input.recurrenceMonths.coerceAtLeast(1) else 1
 
         return when (input.paymentMethod) {
@@ -261,6 +327,7 @@ class HouseholdRepositoryImpl @Inject constructor(
                         notes = input.notes.trim(),
                         isRecurring = input.isRecurring,
                         recurrenceMonths = recurrenceMonths,
+                        scope = input.scope,
                         createdAt = System.currentTimeMillis(),
                     ),
                 )
@@ -298,6 +365,7 @@ class HouseholdRepositoryImpl @Inject constructor(
                         notes = input.notes.trim(),
                         isRecurring = input.isRecurring,
                         recurrenceMonths = recurrenceMonths,
+                        scope = input.scope,
                         createdAt = System.currentTimeMillis(),
                     ),
                 )
@@ -361,6 +429,7 @@ class HouseholdRepositoryImpl @Inject constructor(
                         walletValueDeltaCents = input.totalCents,
                         isRecurring = input.isRecurring,
                         recurrenceMonths = recurrenceMonths,
+                        scope = input.scope,
                         createdAt = now,
                     ),
                 )
@@ -402,6 +471,7 @@ class HouseholdRepositoryImpl @Inject constructor(
                         notes = input.notes.trim(),
                         isRecurring = input.isRecurring,
                         recurrenceMonths = recurrenceMonths,
+                        scope = input.scope,
                         createdAt = System.currentTimeMillis(),
                     ),
                 )

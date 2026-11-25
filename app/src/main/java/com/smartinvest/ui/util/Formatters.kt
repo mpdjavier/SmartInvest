@@ -41,6 +41,9 @@ object Fmt {
         return sign + String.format(Locale.forLanguageTag("es-AR"), "%.${decimals}f%%", value)
     }
 
+    fun number(value: Double, decimals: Int = 2): String =
+        String.format(Locale.forLanguageTag("es-AR"), "%,.${decimals}f", value)
+
     fun rate(tna: Double): String =
         String.format(Locale.forLanguageTag("es-AR"), "%.2f%%", tna)
 

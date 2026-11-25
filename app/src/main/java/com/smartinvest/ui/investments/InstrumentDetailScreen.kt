@@ -511,6 +511,7 @@ private fun pctColor(pct: Double?): Color = when {
 private fun assetBadgeColor(type: AssetType): Color = when (type) {
     AssetType.LECAP, AssetType.BONCAP -> Emerald
     AssetType.BOND, AssetType.DOLAR_MEP -> Sky
+    AssetType.SOVEREIGN_BOND -> Emerald
     AssetType.FCI -> Violet
     AssetType.CEDEAR, AssetType.CRYPTO -> Amber
     AssetType.OTHER -> Sky

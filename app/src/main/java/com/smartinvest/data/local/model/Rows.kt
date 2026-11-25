@@ -14,6 +14,7 @@ data class InstallmentRow(
     val paidByMemberId: Long,
     val creditCardId: Long?,
     val dateEpochDay: Long,
+    val scope: String,
 )
 
 /**
@@ -37,4 +38,5 @@ data class ExpenseRecordRow(
     val installmentNumber: Int?,
     val installmentCount: Int?,
     val installmentPaid: Boolean?,
+    val scope: String,
 )

@@ -36,7 +36,7 @@ class BootstrapRepositoryImpl @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
 ) : BootstrapRepository {
 
-    override suspend fun seedIfNeeded() = withContext(io) {
+    override suspend fun seedIfNeeded(): Unit = withContext(io) {
         if (!settings.isInitialized()) {
             db.withTransaction {
                 if (memberDao.count() == 0) {
@@ -96,6 +96,22 @@ class BootstrapRepositoryImpl @Inject constructor(
         val existingHoldings = holdingDao.getAll()
         if (existingHoldings.none { it.notes.contains("16/11/2026") }) {
             runCatching { backupManager.syncExportedBrokerHoldings() }
+        } else {
+            existingHoldings.forEach { entity ->
+                val catalogProfile = com.smartinvest.domain.model.SovereignBondCatalog.profileFor(entity.symbol)
+                if (catalogProfile != null && (
+                        entity.assetType != com.smartinvest.domain.model.AssetType.SOVEREIGN_BOND ||
+                            entity.maturityEpochDay == null
+                        )
+                ) {
+                    holdingDao.upsert(
+                        entity.copy(
+                            assetType = com.smartinvest.domain.model.AssetType.SOVEREIGN_BOND,
+                            maturityEpochDay = entity.maturityEpochDay ?: catalogProfile.maturityEpochDay,
+                        ),
+                    )
+                }
+            }
         }
     }
 

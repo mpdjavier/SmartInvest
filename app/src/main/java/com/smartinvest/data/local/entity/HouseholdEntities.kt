@@ -5,6 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.smartinvest.domain.model.ExpensePaymentMethod
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovementType
 
 @Entity(tableName = "members")
@@ -67,6 +68,8 @@ data class ExpenseEntity(
     @androidx.room.ColumnInfo(defaultValue = "0") val isRecurring: Boolean = false,
     /** Months between occurrences (1 = monthly, 2 = bimonthly, 3 = quarterly, 6 = semiannual, 12 = annual). */
     @androidx.room.ColumnInfo(defaultValue = "1") val recurrenceMonths: Int = 1,
+    /** SHARED enters the household split; OWN / OTHER are personal and never divided. */
+    @androidx.room.ColumnInfo(defaultValue = "SHARED") val scope: ExpenseScope = ExpenseScope.SHARED,
     val createdAt: Long,
 )
 

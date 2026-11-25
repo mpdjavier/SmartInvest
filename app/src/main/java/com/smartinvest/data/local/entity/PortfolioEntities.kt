@@ -50,6 +50,8 @@ data class HoldingEntity(
     @ColumnInfo(defaultValue = "'PER_UNIT'") val quoteUnit: QuoteUnit = QuoteUnit.PER_UNIT,
     @ColumnInfo(defaultValue = "0") val isWallet: Boolean = false,
     @ColumnInfo(defaultValue = "1") val settlementDays: Int = 1,
+    /** Serialized [com.smartinvest.domain.model.SovereignBondProfile] for sovereign bonds. */
+    @ColumnInfo(defaultValue = "''") val bondProfileJson: String = "",
 )
 
 @Entity(

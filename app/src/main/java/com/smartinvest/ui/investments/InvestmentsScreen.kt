@@ -44,11 +44,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smartinvest.domain.engine.PortfolioReconciliationEngine
 import com.smartinvest.domain.engine.PortfolioValuationEngine
+import com.smartinvest.domain.engine.SovereignBondEngine
 import com.smartinvest.domain.model.AssetType
 import com.smartinvest.domain.model.CarryRiskBand
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.HoldingValuation
+import com.smartinvest.domain.model.isHoldToMaturityBond
+import com.smartinvest.domain.model.isSovereignUsdBond
 import com.smartinvest.domain.usecase.PortfolioOverview
 import com.smartinvest.ui.components.EmptyState
 import com.smartinvest.ui.components.HeroAmountText
@@ -83,6 +86,8 @@ fun InvestmentsScreen(
     onOpenFundEvaluator: () -> Unit = {},
     onOpenComparaTasas: () -> Unit = {},
     onOpenRem: () -> Unit = {},
+    onOpenBondDetail: (Long) -> Unit = {},
+    onOpenDollarSeasonality: () -> Unit = {},
     viewModel: InvestmentsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -209,6 +214,24 @@ fun InvestmentsScreen(
 
         item {
             OutlinedButton(
+                onClick = onOpenDollarSeasonality,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Estacionalidad del dólar · comprar o vender",
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        item {
+            OutlinedButton(
                 onClick = onOpenFundEvaluator,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,6 +278,8 @@ fun InvestmentsScreen(
         val mepRate = overview?.valuation?.mepRate ?: 1_000.0
         val walletHoldings = state.holdings.filter { it.isWallet }
         val investableHoldings = state.holdings.filterNot { it.isWallet }
+        val bondHoldings = investableHoldings.filter { it.isSovereignUsdBond() }
+        val otherHoldings = investableHoldings.filterNot { it.isSovereignUsdBond() }
 
         if (walletHoldings.isNotEmpty()) {
             item {
@@ -279,6 +304,37 @@ fun InvestmentsScreen(
             }
         }
 
+        if (bondHoldings.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Bonos soberanos USD",
+                    subtitle = "Flujos, TIR, paridad y calendario de cobros en dólares",
+                    actionLabel = "Estacionalidad dólar",
+                    onAction = onOpenDollarSeasonality,
+                )
+            }
+            item {
+                SovereignBondsSummaryCard(
+                    bondHoldings = bondHoldings,
+                    mepRate = mepRate,
+                )
+            }
+            items(bondHoldings.size) { index ->
+                val rawHolding = bondHoldings[index]
+                val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
+                val holding = valuation?.holding ?: rawHolding
+                HoldingRow(
+                    holding = holding,
+                    valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
+                    mepRate = mepRate,
+                    dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
+                    onOpenDetail = { onOpenBondDetail(holding.id) },
+                    onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
+                    onEdit = { onEditHolding(holding.id) },
+                )
+            }
+        }
+
         item {
             SectionHeader(
                 title = "Letras y activos",
@@ -288,7 +344,7 @@ fun InvestmentsScreen(
             )
         }
 
-        if (investableHoldings.isEmpty()) {
+        if (otherHoldings.isEmpty()) {
             item {
                 EmptyState(
                     icon = Icons.AutoMirrored.Rounded.ShowChart,
@@ -297,8 +353,8 @@ fun InvestmentsScreen(
                 )
             }
         } else {
-            items(investableHoldings.size) { index ->
-                val rawHolding = investableHoldings[index]
+            items(otherHoldings.size) { index ->
+                val rawHolding = otherHoldings[index]
                 val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
                 val holding = valuation?.holding ?: rawHolding
                 HoldingRow(
@@ -362,6 +418,14 @@ fun InvestmentsScreen(
                         Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("REM", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenDollarSeasonality,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Dólar", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -547,6 +611,60 @@ private fun riskColor(band: CarryRiskBand): Color = when (band) {
 }
 
 @Composable
+private fun SovereignBondsSummaryCard(
+    bondHoldings: List<Holding>,
+    mepRate: Double,
+) {
+    val bondMep = if (mepRate > 1_100.0) mepRate else 1_600.0
+    val analyses = bondHoldings.mapNotNull { SovereignBondEngine.analyze(it, mepRate = bondMep) }
+    if (analyses.isEmpty()) return
+
+    val totalInvestedUsdCents = analyses.sumOf { it.purchaseCostUsdCents ?: it.currentValueUsdCents }
+    val totalCouponsUsdCents = analyses.sumOf { it.totalRemainingCouponsUsdCents }
+    val totalCapitalUsdCents = analyses.sumOf { it.totalRemainingAmortizationUsdCents }
+    val totalCollectUsdCents = analyses.sumOf { it.totalRemainingUsdCents }
+    val totalGainUsdCents = totalCollectUsdCents - totalInvestedUsdCents
+    val totalGainPct = if (totalInvestedUsdCents > 0L) {
+        totalGainUsdCents.toDouble() / totalInvestedUsdCents.toDouble() * 100.0
+    } else {
+        null
+    }
+
+    SmartCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            StatTile(
+                label = "Inversión bonos",
+                value = Fmt.usd(totalInvestedUsdCents),
+                caption = "Cupones ${Fmt.usd(totalCouponsUsdCents)}",
+                accent = Amber,
+                modifier = Modifier.weight(1f),
+                help = "Capital total invertido (a valor de compra) en tus bonos soberanos USD.",
+            )
+            StatTile(
+                label = "Total a cobrar",
+                value = Fmt.usd(totalCollectUsdCents),
+                caption = "Final ${Fmt.usd(totalCapitalUsdCents)}",
+                accent = Sky,
+                modifier = Modifier.weight(1f),
+                help = "Suma de todos los cupones pendientes más el cobro final de capital al vencimiento.",
+            )
+            StatTile(
+                label = "Ganancia total",
+                value = Fmt.signedUsd(totalGainUsdCents),
+                caption = "${Fmt.signedPercent(totalGainPct, 2)} a vto.",
+                accent = if (totalGainUsdCents >= 0L) Emerald else Rose,
+                modifier = Modifier.weight(1f),
+                help = "Total a cobrar (cupones + capital) menos tu inversión total.",
+            )
+        }
+    }
+}
+
+@Composable
 private fun HoldingRow(
     holding: Holding,
     valueArsCents: Long,
@@ -585,10 +703,13 @@ private fun HoldingRow(
                 if (holding.isWallet) {
                     TagPill("Billetera T+0", Emerald)
                 }
+                if (holding.isHoldToMaturityBond()) {
+                    TagPill("A finish · TIR", Emerald)
+                }
                 if (holding.isTracked) {
                     TagPill(holding.source.label, Sky)
                 }
-                if (PortfolioReconciliationEngine.isManualValuationLocked(holding)) {
+                if (PortfolioReconciliationEngine.isManualValuationLocked(holding) && !holding.isHoldToMaturityBond()) {
                     TagPill("Manual", Emerald)
                 }
             }
@@ -605,6 +726,37 @@ private fun HoldingRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = Sky,
                 )
+            }
+            if (holding.isSovereignUsdBond()) {
+                val bondMep = if (mepRate > 1_100.0) mepRate else 1_600.0
+                val bondAnalysis = SovereignBondEngine.analyze(holding, mepRate = bondMep)
+                if (bondAnalysis != null) {
+                    val effectiveTir = if (bondAnalysis.holdToMaturity) {
+                        bondAnalysis.finishTirPercent ?: bondAnalysis.tirPercent
+                    } else {
+                        bondAnalysis.tirPercent
+                    }
+                    val tirLabel = if (bondAnalysis.holdToMaturity) "TIR finish" else "TIR"
+                    val tirText = effectiveTir?.let { "$tirLabel ${Fmt.percent(it, 2)}" } ?: "$tirLabel —"
+                    val parityText = "Paridad ${Fmt.percent(bondAnalysis.parityPercent, 1)}"
+                    val nextText = bondAnalysis.nextPaymentDate?.let { date ->
+                        " · Próx. ${Fmt.shortDate(date)} (${Fmt.usd(bondAnalysis.nextTotalAmountCents)})"
+                    }.orEmpty()
+                    Text(
+                        "$tirText · $parityText$nextText",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
+                        color = Emerald,
+                    )
+                    val netGainUsd = bondAnalysis.gainToMaturityFromCostUsdCents ?: bondAnalysis.gainToMaturityFromMarketUsdCents
+                    Text(
+                        "A cobrar ${Fmt.usd(bondAnalysis.totalRemainingUsdCents)} " +
+                            "(Cupones ${Fmt.usd(bondAnalysis.totalRemainingCouponsUsdCents)} + " +
+                            "Final ${Fmt.usd(bondAnalysis.totalRemainingAmortizationUsdCents)}) · " +
+                            "Ganancia ${Fmt.signedUsd(netGainUsd)}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
+                        color = Sky,
+                    )
+                }
             }
             val maturity = holding.maturityDate
             if (maturity != null) {
@@ -684,6 +836,7 @@ private fun windowColor(percent: Double?): Color = when {
 private fun assetColor(type: AssetType): Color = when (type) {
     AssetType.LECAP, AssetType.BONCAP -> Emerald
     AssetType.BOND, AssetType.DOLAR_MEP -> Sky
+    AssetType.SOVEREIGN_BOND -> Emerald
     AssetType.FCI -> Violet
     AssetType.CEDEAR, AssetType.CRYPTO -> Amber
     AssetType.OTHER -> Sky

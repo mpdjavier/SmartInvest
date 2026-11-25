@@ -36,7 +36,11 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "smartinvest.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                MIGRATION_9_10, MIGRATION_10_11,
+            )
             .build()
 
     @Provides fun memberDao(db: AppDatabase): MemberDao = db.memberDao()
@@ -170,6 +174,45 @@ object DatabaseModule {
     val MIGRATION_7_8 = object : Migration(7, 8) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `holding_movements` ADD COLUMN `expenseId` INTEGER")
+        }
+    }
+
+    /**
+     * Sovereign USD bonds get their own asset class and an optional cash-flow
+     * profile. Existing sovereign bonds (both USD tickers like AO27D and ARS
+     * tickers like AO27 whose flows are in USD) are promoted automatically.
+     */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `holdings` ADD COLUMN `bondProfileJson` TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "UPDATE `holdings` SET `assetType` = 'SOVEREIGN_BOND' " +
+                    "WHERE `assetType` = 'BOND' " +
+                    "OR UPPER(TRIM(`symbol`)) IN ('AO27', 'AO27D', 'AL30', 'AL30D', 'GD30', 'GD30D', 'GD35', 'GD35D')",
+            )
+        }
+    }
+
+    /** Promotes ARS-quoted sovereign USD bonds (such as AO27) on devices already at v9. */
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "UPDATE `holdings` SET `assetType` = 'SOVEREIGN_BOND' " +
+                    "WHERE `assetType` = 'BOND' " +
+                    "OR UPPER(TRIM(`symbol`)) IN ('AO27', 'AO27D', 'AL30', 'AL30D', 'GD30', 'GD30D', 'GD35', 'GD35D')",
+            )
+        }
+    }
+
+    /**
+     * Personal expenses: SHARED keeps the equal split, OWN / OTHER are only shown.
+     * Existing rows are shared so the historical settlement does not change.
+     */
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `expenses` ADD COLUMN `scope` TEXT NOT NULL DEFAULT 'SHARED'",
+            )
         }
     }
 }

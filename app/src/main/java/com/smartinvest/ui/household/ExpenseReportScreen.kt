@@ -45,6 +45,7 @@ import com.smartinvest.domain.model.ExpenseMonthBucket
 import com.smartinvest.domain.model.ExpensePeriod
 import com.smartinvest.domain.model.ExpenseRecord
 import com.smartinvest.domain.model.ExpenseReport
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.ui.components.ChipRow
 import com.smartinvest.ui.components.EmptyState
 import com.smartinvest.ui.components.InfoBanner
@@ -241,6 +242,13 @@ private fun SummaryCard(state: ExpenseReportUiState) {
         ThinDivider()
         KeyValueRow("Gastos directos", Fmt.ars(report.directCents))
         KeyValueRow("Cuotas del período", "${Fmt.ars(report.installmentCents)} · ${report.installmentCount}")
+        KeyValueRow("Compartidos", Fmt.ars(report.sharedCents))
+        if (report.ownCents > 0L) {
+            KeyValueRow("Propios (sin dividir)", Fmt.ars(report.ownCents), valueColor = Sky)
+        }
+        if (report.otherCents > 0L) {
+            KeyValueRow("Otra parte (efectivo)", Fmt.ars(report.otherCents), valueColor = Amber)
+        }
     }
 }
 
@@ -386,6 +394,10 @@ private fun TopExpensesCard(
                                     append(Fmt.shortDate(record.date))
                                     append(" · ")
                                     append(record.paymentMethod.shortLabel)
+                                    if (record.scope != ExpenseScope.SHARED) {
+                                        append(" · ")
+                                        append(record.scope.shortLabel)
+                                    }
                                     record.installmentLabel?.let { append(" · ").append(it) }
                                 },
                                 style = MaterialTheme.typography.bodySmall,

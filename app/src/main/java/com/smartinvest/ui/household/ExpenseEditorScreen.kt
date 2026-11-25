@@ -45,6 +45,7 @@ import com.smartinvest.domain.engine.CardCycleResolver
 import com.smartinvest.domain.engine.InstallmentEngine
 import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseRecurrence
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.ui.components.AmountInput
 import com.smartinvest.ui.components.ChipRow
 import com.smartinvest.ui.components.DateField
@@ -149,7 +150,8 @@ fun ExpenseEditorScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         InfoBanner(
-            "Registrá solo gastos compartidos del hogar. Con tarjeta, el mes recibe únicamente la cuota.",
+            "Cargá gastos compartidos, propios o de la otra parte. Solo los compartidos " +
+                "se reparten a partes iguales; los personales no entran en la liquidación.",
             color = Sky,
         )
 
@@ -270,19 +272,52 @@ fun ExpenseEditorScreen(
 
         Column {
             Text(
-                "¿Quién pagó?",
+                "Tipo de gasto",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            ChipRow(
+                options = ExpenseScope.entries,
+                selected = form.scope,
+                label = { it.label },
+                onSelect = viewModel::setScope,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                when (form.scope) {
+                    ExpenseScope.SHARED -> "Se reparte a partes iguales en la liquidación del mes."
+                    ExpenseScope.OWN -> "Gasto personal tuyo: queda registrado pero no se divide."
+                    ExpenseScope.OTHER ->
+                        "Gasto personal de la otra parte: solo efectivo y no se divide."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Column {
+            Text(
+                if (form.scope == ExpenseScope.SHARED) "¿Quién pagó?" else "Pagado por",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
             val selectedMember = data.members.firstOrNull { it.id == form.paidByMemberId }
                 ?: data.members.firstOrNull()
-            if (selectedMember != null) {
-                ChipRow(
-                    options = data.members,
-                    selected = selectedMember,
-                    label = { it.name },
-                    onSelect = { viewModel.setMember(it.id) },
+            if (form.scope == ExpenseScope.SHARED) {
+                if (selectedMember != null) {
+                    ChipRow(
+                        options = data.members,
+                        selected = selectedMember,
+                        label = { it.name },
+                        onSelect = { viewModel.setMember(it.id) },
+                    )
+                }
+            } else {
+                Text(
+                    selectedMember?.name ?: "Sin integrante",
+                    style = MaterialTheme.typography.titleSmall,
                 )
             }
         }
@@ -294,12 +329,26 @@ fun ExpenseEditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
+            val methods = if (form.scope == ExpenseScope.OTHER) {
+                listOf(ExpensePaymentMethod.CASH)
+            } else {
+                ExpensePaymentMethod.entries
+            }
             ChipRow(
-                options = ExpensePaymentMethod.entries,
+                options = methods,
                 selected = form.paymentMethod,
                 label = { it.shortLabel },
                 onSelect = viewModel::setPaymentMethod,
             )
+            if (form.scope == ExpenseScope.OTHER) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Los gastos de la otra parte se registran en efectivo para no tocar " +
+                        "el fondo común, la tarjeta ni el FCI billetera.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Amber,
+                )
+            }
         }
 
         if (isCredit) {
@@ -464,6 +513,13 @@ fun ExpenseEditorScreen(
                     "El gasto se imputa completo a ${Fmt.month(YearMonth.from(form.date))}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (form.scope != ExpenseScope.SHARED) {
+                Text(
+                    "No entra en el reparto: es un gasto ${form.scope.label.lowercase()}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Amber,
                 )
             }
         }

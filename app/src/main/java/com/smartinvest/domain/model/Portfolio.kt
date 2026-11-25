@@ -56,6 +56,13 @@ enum class AssetType(val label: String) {
     DOLAR_MEP("Dólar MEP"),
     CRYPTO("Cripto"),
     OTHER("Otro"),
+
+    /**
+     * Sovereign USD bond modelled by cash flows (coupons + amortizations) instead
+     * of a simple price variation. TIR, parity and technical value live in
+     * [com.smartinvest.domain.engine.SovereignBondEngine].
+     */
+    SOVEREIGN_BOND("Bono soberano USD"),
 }
 
 /** Where the automatic quote comes from. */
@@ -103,6 +110,8 @@ data class Holding(
     val isWallet: Boolean = false,
     /** Redemption delay in days. Wallet FCIs are treated as immediate (T+0). */
     val settlementDays: Int = 1,
+    /** Cash-flow structure for [AssetType.SOVEREIGN_BOND] holdings. */
+    val bondProfile: SovereignBondProfile? = null,
 ) {
     val isTracked: Boolean get() = marketKey.isNotBlank()
 
@@ -142,6 +151,20 @@ data class FxRate(
     val sell: Double,
     val updatedAt: Long,
 )
+
+/** One daily close of a dollar series ($/USD sell) used for historical comparisons. */
+data class OfficialDollarPoint(
+    val date: LocalDate,
+    val sell: Double,
+)
+
+/** Dollar series available from ArgentinaDatos for seasonality and comparisons. */
+enum class DollarSeriesKind(val label: String, val house: String) {
+    OFICIAL("Oficial", "oficial"),
+    BLUE("Blue", "blue"),
+    MEP("MEP", "bolsa"),
+    MAYORISTA("Mayorista", "mayorista"),
+}
 
 data class WalletValuation(
     val wallet: Wallet,

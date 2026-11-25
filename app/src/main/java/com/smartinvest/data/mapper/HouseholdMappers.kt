@@ -12,6 +12,7 @@ import com.smartinvest.data.local.model.InstallmentRow
 import com.smartinvest.domain.model.CreditCard
 import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseRecord
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
@@ -65,7 +66,10 @@ fun CreditCard.toEntity(): CreditCardEntity = CreditCardEntity(
     isActive = isActive,
 )
 
-fun ExpenseEntity.toMonthlyItem(month: YearMonth): MonthlyExpenseItem = MonthlyExpenseItem(
+fun ExpenseEntity.toMonthlyItem(
+    month: YearMonth,
+    isStatementPayment: Boolean = false,
+): MonthlyExpenseItem = MonthlyExpenseItem(
     expenseId = id,
     installmentId = null,
     description = description,
@@ -80,9 +84,14 @@ fun ExpenseEntity.toMonthlyItem(month: YearMonth): MonthlyExpenseItem = MonthlyE
     installmentCount = null,
     installmentPaid = null,
     creditCardId = creditCardId,
+    isStatementPayment = isStatementPayment,
+    scope = scope,
 )
 
-fun InstallmentRow.toMonthlyItem(): MonthlyExpenseItem = MonthlyExpenseItem(
+fun InstallmentRow.toMonthlyItem(
+    cardClosingDate: java.time.LocalDate? = null,
+    pendingClose: Boolean = false,
+): MonthlyExpenseItem = MonthlyExpenseItem(
     expenseId = expenseId,
     installmentId = installmentId,
     description = description,
@@ -97,6 +106,9 @@ fun InstallmentRow.toMonthlyItem(): MonthlyExpenseItem = MonthlyExpenseItem(
     installmentCount = count,
     installmentPaid = isPaid,
     creditCardId = creditCardId,
+    cardClosingDate = cardClosingDate,
+    pendingClose = pendingClose,
+    scope = ExpenseScope.fromDb(scope),
 )
 
 fun ExpenseRecordRow.toDomain(): ExpenseRecord = ExpenseRecord(
@@ -115,6 +127,7 @@ fun ExpenseRecordRow.toDomain(): ExpenseRecord = ExpenseRecord(
     installmentNumber = installmentNumber,
     installmentCount = installmentCount,
     installmentPaid = installmentPaid,
+    scope = ExpenseScope.fromDb(scope),
 )
 
 fun FundMovementEntity.toDomain(): FundMovement = FundMovement(

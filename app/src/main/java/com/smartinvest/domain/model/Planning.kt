@@ -70,6 +70,8 @@ data class AppSettings(
     val macroMarketJson: String = "",
     /** Serialized [ComparaTasasConfig] with selected scraping categories and cached catalog. */
     val comparaTasasConfigJson: String = "",
+    /** Lookback window (years) of the dollar seasonality study. */
+    val dollarSeasonalityYears: Int = 3,
 ) {
     val previousCarryBand: CarryRiskBand?
         get() = previousCarryBandName

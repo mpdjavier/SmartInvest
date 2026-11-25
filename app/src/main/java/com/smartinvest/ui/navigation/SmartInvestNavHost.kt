@@ -60,7 +60,9 @@ import com.smartinvest.ui.household.PaymentAgendaScreen
 import com.smartinvest.ui.household.PaymentCalendarScreen
 import com.smartinvest.ui.household.ReceiptImportScreen
 import com.smartinvest.ui.importer.ImportScreen
+import com.smartinvest.ui.investments.BondDetailScreen
 import com.smartinvest.ui.investments.DailyInterestScreen
+import com.smartinvest.ui.investments.DollarSeasonalityScreen
 import com.smartinvest.ui.investments.FundEvaluatorScreen
 import com.smartinvest.ui.investments.ComparaTasasScreen
 import com.smartinvest.ui.investments.HoldingEditorScreen
@@ -107,12 +109,15 @@ object Routes {
     const val PORTFOLIO_RECONCILIATION = "portfolio_reconciliation"
     const val FUND_EVALUATOR = "fund_evaluator"
     const val COMPARATASAS = "comparatasas"
+    const val BOND_DETAIL = "bond_detail/{holdingId}"
+    const val DOLLAR_SEASONALITY = "dollar_seasonality"
 
     fun expenseEditor(month: YearMonth, expenseId: Long = 0L): String =
         "expense_editor/$month?expenseId=$expenseId"
     fun fundEditor(month: YearMonth): String = "fund_editor/$month"
     fun holdingEditor(holdingId: Long = 0L): String = "holding_editor/$holdingId"
     fun holdingDetail(holdingId: Long): String = "holding_detail/$holdingId"
+    fun bondDetail(holdingId: Long): String = "bond_detail/$holdingId"
     fun instrumentDetail(holdingId: Long = 0L): String = "instrument_detail/$holdingId"
     fun receiptImport(path: String): String = "receipt_import/${Uri.encode(path)}"
 }
@@ -152,6 +157,8 @@ private val secondaryTitles = mapOf(
     Routes.PORTFOLIO_RECONCILIATION to "Ajuste y control de cartera",
     Routes.FUND_EVALUATOR to "Evaluador FCI",
     Routes.COMPARATASAS to "Resumen ComparaTasas",
+    Routes.BOND_DETAIL to "Bono soberano USD",
+    Routes.DOLLAR_SEASONALITY to "Estacionalidad del dólar",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -331,7 +338,23 @@ fun SmartInvestNavHost(
                     onOpenFundEvaluator = { navController.navigate(Routes.FUND_EVALUATOR) },
                     onOpenComparaTasas = { navController.navigate(Routes.COMPARATASAS) },
                     onOpenRem = { navController.navigate(Routes.REM) },
+                    onOpenBondDetail = { holdingId -> navController.navigate(Routes.bondDetail(holdingId)) },
+                    onOpenDollarSeasonality = { navController.navigate(Routes.DOLLAR_SEASONALITY) },
                 )
+            }
+
+            composable(
+                route = Routes.BOND_DETAIL,
+                arguments = listOf(navArgument("holdingId") { type = NavType.StringType }),
+            ) {
+                BondDetailScreen(
+                    onEditHolding = { id -> navController.navigate(Routes.holdingEditor(id)) },
+                    onOpenMovements = { id -> navController.navigate(Routes.holdingDetail(id)) },
+                )
+            }
+
+            composable(Routes.DOLLAR_SEASONALITY) {
+                DollarSeasonalityScreen()
             }
 
             composable(Routes.FUND_EVALUATOR) {

@@ -4,6 +4,7 @@ import com.smartinvest.domain.model.CreditCard
 import com.smartinvest.domain.model.ExpenseFilter
 import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseRecord
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
 import org.junit.Assert.assertEquals
@@ -178,6 +179,84 @@ class ExpenseReportEngineTest {
         assertTrue(text.contains("POR CATEGORÍA"))
         assertTrue(text.contains("Supermercado"))
         assertTrue(text.endsWith("Generado con SmartInvest"))
+    }
+
+    @Test
+    fun `fund-covered expenses are grouped as fondo comun instead of the member`() {
+        val records = listOf(
+            record(
+                id = 1,
+                description = "Súper",
+                categoryId = 10,
+                memberId = 1,
+                method = ExpensePaymentMethod.CASH,
+                month = YearMonth.of(2026, 11),
+                impactCents = 100_000_00L,
+            ),
+            record(
+                id = 2,
+                description = "Service",
+                categoryId = 20,
+                memberId = 1,
+                method = ExpensePaymentMethod.COMMON_FUND,
+                month = YearMonth.of(2026, 11),
+                impactCents = 40_000_00L,
+            ),
+        )
+        val report = ExpenseReportEngine.build(
+            records = records,
+            categories = categories.associateBy { it.id },
+            members = members.associateBy { it.id },
+        )
+
+        val byMember = report.byMember.associate { it.label to it.totalCents }
+        assertEquals(100_000_00L, byMember["Vos"])
+        assertEquals(40_000_00L, byMember["Fondo común"])
+        assertEquals(2, report.byMember.size)
+    }
+
+    @Test
+    fun `separates shared own and other party totals in report`() {
+        val records = listOf(
+            record(
+                id = 1,
+                description = "Súper",
+                categoryId = 10,
+                memberId = 1,
+                method = ExpensePaymentMethod.CASH,
+                month = YearMonth.of(2026, 11),
+                impactCents = 80_000_00L,
+            ),
+            record(
+                id = 2,
+                description = "Ropa personal",
+                categoryId = 10,
+                memberId = 1,
+                method = ExpensePaymentMethod.CREDIT,
+                month = YearMonth.of(2026, 11),
+                impactCents = 30_000_00L,
+            ).copy(scope = ExpenseScope.OWN),
+            record(
+                id = 3,
+                description = "Gasto mamá",
+                categoryId = 20,
+                memberId = 2,
+                method = ExpensePaymentMethod.CASH,
+                month = YearMonth.of(2026, 11),
+                impactCents = 15_000_00L,
+            ).copy(scope = ExpenseScope.OTHER),
+        )
+
+        val report = ExpenseReportEngine.build(
+            records = records,
+            categories = categories.associateBy { it.id },
+            members = members.associateBy { it.id },
+        )
+
+        assertEquals(125_000_00L, report.totalCents)
+        assertEquals(80_000_00L, report.sharedCents)
+        assertEquals(30_000_00L, report.ownCents)
+        assertEquals(15_000_00L, report.otherCents)
     }
 
     private fun record(

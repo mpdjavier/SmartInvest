@@ -55,6 +55,8 @@ data class ExpenseRecord(
     val installmentNumber: Int? = null,
     val installmentCount: Int? = null,
     val installmentPaid: Boolean? = null,
+    /** Shared expenses enter the household split; personal ones are only informative. */
+    val scope: ExpenseScope = ExpenseScope.SHARED,
 ) {
     val isInstallment: Boolean get() = installmentNumber != null
 
@@ -108,6 +110,8 @@ data class ExpenseFilter(
             append(cardName.orEmpty())
             append(' ')
             append(record.paymentMethod.label)
+            append(' ')
+            append(record.scope.label)
         }.normalized()
         return haystack.contains(term)
     }
@@ -143,6 +147,10 @@ data class ExpenseReport(
     val directCents: Long = 0L,
     val installmentCents: Long = 0L,
     val installmentCount: Int = 0,
+    /** Totals by scope: shared expenses are the ones split with the household. */
+    val sharedCents: Long = 0L,
+    val ownCents: Long = 0L,
+    val otherCents: Long = 0L,
     val largest: ExpenseRecord? = null,
     val byCategory: List<ExpenseBucket> = emptyList(),
     val byPaymentMethod: List<ExpenseBucket> = emptyList(),

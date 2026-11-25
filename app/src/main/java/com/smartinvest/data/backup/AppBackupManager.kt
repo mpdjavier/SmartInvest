@@ -38,6 +38,7 @@ import com.smartinvest.domain.model.AppSettings
 import com.smartinvest.domain.model.AssetType
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.ExpensePaymentMethod
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HoldingMovementType
 import com.smartinvest.domain.model.MarketSource
@@ -138,6 +139,8 @@ data class BackupExpenseDto(
     val walletValueDeltaCents: Long = 0,
     val isRecurring: Boolean = false,
     val recurrenceMonths: Int = 1,
+    /** SHARED / OWN / OTHER. Defaults to SHARED for backups created before v11. */
+    val scope: String = "SHARED",
     val createdAt: Long,
 )
 
@@ -217,6 +220,8 @@ data class BackupHoldingDto(
     val quoteUnit: String = "PER_UNIT",
     val isWallet: Boolean = false,
     val settlementDays: Int = 1,
+    /** Serialized sovereign-bond cash-flow profile; empty for other assets. */
+    val bondProfileJson: String = "",
 )
 
 @Serializable
@@ -399,6 +404,7 @@ class AppBackupManager @Inject constructor(
                     walletValueDeltaCents = it.walletValueDeltaCents,
                     isRecurring = it.isRecurring,
                     recurrenceMonths = it.recurrenceMonths,
+                    scope = it.scope.name,
                     createdAt = it.createdAt,
                 )
             },
@@ -478,6 +484,7 @@ class AppBackupManager @Inject constructor(
                     quoteUnit = it.quoteUnit.name,
                     isWallet = it.isWallet,
                     settlementDays = it.settlementDays,
+                    bondProfileJson = it.bondProfileJson,
                 )
             },
             holdingMovements = holdingMovementDao.getAll().map {
@@ -631,6 +638,7 @@ class AppBackupManager @Inject constructor(
                             quoteUnit = runCatching { QuoteUnit.valueOf(it.quoteUnit) }.getOrDefault(QuoteUnit.PER_UNIT),
                             isWallet = it.isWallet,
                             settlementDays = it.settlementDays,
+                            bondProfileJson = it.bondProfileJson,
                         )
                     },
                 )
@@ -676,6 +684,8 @@ class AppBackupManager @Inject constructor(
                             walletValueDeltaCents = it.walletValueDeltaCents,
                             isRecurring = it.isRecurring,
                             recurrenceMonths = it.recurrenceMonths,
+                            scope = runCatching { ExpenseScope.valueOf(it.scope) }
+                                .getOrDefault(ExpenseScope.SHARED),
                             createdAt = it.createdAt,
                         )
                     },

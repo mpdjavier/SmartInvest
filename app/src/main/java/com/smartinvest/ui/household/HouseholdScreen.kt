@@ -57,6 +57,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smartinvest.domain.model.CreditCard
 import com.smartinvest.domain.model.ExpensePaymentMethod
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HouseholdSummary
@@ -230,9 +231,14 @@ fun HouseholdScreen(
         }
 
         item {
+            val pendingCount = state.expenses.count { it.pendingClose }
             SectionHeader(
                 title = "Gastos del mes",
-                subtitle = "${state.expenses.size} movimientos imputados",
+                subtitle = if (pendingCount > 0) {
+                    "${state.expenses.size} movimientos · $pendingCount por cerrar"
+                } else {
+                    "${state.expenses.size} movimientos imputados"
+                },
             )
         }
 
@@ -400,6 +406,48 @@ private fun SettlementCard(
                 caption = "por integrante",
                 accent = Emerald,
                 modifier = Modifier.weight(1f),
+            )
+        }
+        if (summary.ownSpendCents > 0L || summary.otherSpendCents > 0L) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(
+                    label = "Gastos propios",
+                    value = Fmt.compact(summary.ownSpendCents),
+                    caption = "no se reparten",
+                    accent = Sky,
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    label = "Otra parte",
+                    value = Fmt.compact(summary.otherSpendCents),
+                    caption = "personal, en efectivo",
+                    accent = Amber,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Los gastos propios y de la otra parte quedan fuera del total compartido, " +
+                    "del objetivo igualitario y de las transferencias.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (summary.pendingCloseCents > 0L) {
+            Spacer(Modifier.height(10.dp))
+            InfoBanner(
+                "Hay ${Fmt.ars(summary.pendingCloseCents)} en compras con tarjeta que todavía no cerraron. " +
+                    "Se suman al total recién después de la fecha de cierre.",
+                color = Amber,
+            )
+        }
+        if (summary.statementPaymentCents > 0L) {
+            Spacer(Modifier.height(10.dp))
+            InfoBanner(
+                "Hay ${Fmt.ars(summary.statementPaymentCents)} en pagos de resumen de tarjeta. " +
+                    "No suman al total porque ya están contados en las cuotas.",
+                color = Sky,
             )
         }
         Spacer(Modifier.height(14.dp))
@@ -834,6 +882,12 @@ private fun ExpenseCard(
                 }
             }
             val tags = buildList<Pair<String, Color>> {
+                if (expense.scope == ExpenseScope.OWN) {
+                    add("Propio" to Sky)
+                }
+                if (expense.scope == ExpenseScope.OTHER) {
+                    add("Otra parte" to Amber)
+                }
                 if (expense.isInstallment) {
                     add((expense.installmentLabel ?: "Cuota") to Amber)
                 }
@@ -842,6 +896,12 @@ private fun ExpenseCard(
                 }
                 if (expense.paymentMethod == ExpensePaymentMethod.WALLET_FCI) {
                     add("FCI billetera" to Emerald)
+                }
+                if (expense.pendingClose) {
+                    add("Pendiente de cierre" to Amber)
+                }
+                if (expense.isStatementPayment) {
+                    add("Pago de resumen" to Sky)
                 }
                 if (cardName != null) {
                     add(cardName to Amber)
@@ -854,6 +914,24 @@ private fun ExpenseCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 tags.forEach { (label, color) -> TagPill(label, color) }
+            }
+            if (expense.pendingClose) {
+                Text(
+                    expense.cardClosingDate?.let {
+                        "No suma al total hasta el cierre del ${Fmt.shortDate(it)}"
+                    } ?: "No suma al total hasta el cierre de la tarjeta",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Amber,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (expense.isStatementPayment) {
+                Text(
+                    "No suma al total: ya está contado en las cuotas de la tarjeta",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Sky,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             if (expense.isInstallment) {
                 Row(

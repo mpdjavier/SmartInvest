@@ -3,6 +3,7 @@ package com.smartinvest.domain.repository
 import com.smartinvest.domain.model.CreditCard
 import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseRecord
+import com.smartinvest.domain.model.ExpenseScope
 import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HouseholdCategory
@@ -30,6 +31,8 @@ data class NewExpense(
     val isRecurring: Boolean = false,
     /** Months between occurrences when [isRecurring] is true (1 = monthly). */
     val recurrenceMonths: Int = 1,
+    /** SHARED is split with the household; OWN / OTHER are personal and never divided. */
+    val scope: ExpenseScope = ExpenseScope.SHARED,
 )
 
 data class EditableExpense(
@@ -47,6 +50,7 @@ data class EditableExpense(
     val walletValueDeltaCents: Long = 0L,
     val isRecurring: Boolean = false,
     val recurrenceMonths: Int = 1,
+    val scope: ExpenseScope = ExpenseScope.SHARED,
 )
 
 data class NewFundMovement(

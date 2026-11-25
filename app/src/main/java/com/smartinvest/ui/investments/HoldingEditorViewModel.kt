@@ -14,9 +14,14 @@ import com.smartinvest.domain.engine.BrokerMovementImporter
 import com.smartinvest.domain.engine.PortfolioReconciliationEngine
 import com.smartinvest.domain.engine.PortfolioValuationEngine
 import com.smartinvest.domain.model.AssetType
+import com.smartinvest.domain.model.BondAmortizationKind
+import com.smartinvest.domain.model.BondLaw
+import com.smartinvest.domain.model.CouponFrequency
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.QuoteUnit
+import com.smartinvest.domain.model.SovereignBondCatalog
+import com.smartinvest.domain.model.SovereignBondProfile
 import com.smartinvest.domain.repository.InvestmentRepository
 import com.smartinvest.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -52,6 +57,15 @@ data class HoldingForm(
     val quoteUnit: QuoteUnit = QuoteUnit.PER_UNIT,
     val isWallet: Boolean = false,
     val settlementDays: Int = 1,
+    // Sovereign bond structure (only used when assetType == SOVEREIGN_BOND).
+    val couponRateText: String = "",
+    val bondFrequency: CouponFrequency = CouponFrequency.SEMIANNUAL,
+    val bondAmortization: BondAmortizationKind = BondAmortizationKind.BULLET,
+    val residualText: String = "",
+    val bondLaw: BondLaw = BondLaw.ARGENTINA,
+    val firstCoupon: LocalDate? = null,
+    val holdToMaturity: Boolean = true,
+    val hasBondProfile: Boolean = false,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val error: String? = null,
@@ -106,10 +120,19 @@ class HoldingEditorViewModel @Inject constructor(
     fun setSymbol(value: String) = form.update { it.copy(symbol = value.uppercase(), error = null) }
     fun setName(value: String) = form.update { it.copy(name = value, error = null) }
     fun setType(value: AssetType) = form.update {
+        val cleanSym = it.symbol.trim().uppercase()
+        val nextCurrency = when {
+            value != AssetType.SOVEREIGN_BOND -> it.currency
+            cleanSym in setOf("AO27", "AL30", "GD30", "GD35") -> CurrencyCode.ARS
+            cleanSym.isBlank() || cleanSym.endsWith("D") -> CurrencyCode.USD
+            else -> it.currency
+        }
         it.copy(
             assetType = value,
             isWallet = if (value == AssetType.FCI) it.isWallet else false,
             settlementDays = if (value == AssetType.FCI) it.settlementDays else 1,
+            currency = nextCurrency,
+            quoteUnit = if (value == AssetType.SOVEREIGN_BOND) QuoteUnit.PER_100_NOMINAL else it.quoteUnit,
             error = null,
         )
     }
@@ -244,6 +267,40 @@ class HoldingEditorViewModel @Inject constructor(
     fun setSettlementDays(value: Int) = form.update {
         it.copy(settlementDays = value.coerceIn(0, 10), error = null)
     }
+    fun setCouponRate(value: String) = form.update {
+        it.copy(couponRateText = value, hasBondProfile = true, error = null)
+    }
+    fun setBondFrequency(value: CouponFrequency) = form.update {
+        it.copy(bondFrequency = value, hasBondProfile = true, error = null)
+    }
+    fun setBondAmortization(value: BondAmortizationKind) = form.update {
+        it.copy(bondAmortization = value, hasBondProfile = true, error = null)
+    }
+    fun setResidual(value: String) = form.update {
+        it.copy(residualText = value, hasBondProfile = true, error = null)
+    }
+    fun setBondLaw(value: BondLaw) = form.update {
+        it.copy(bondLaw = value, hasBondProfile = true, error = null)
+    }
+    fun setFirstCoupon(value: LocalDate?) = form.update {
+        it.copy(firstCoupon = value, hasBondProfile = value != null || it.hasBondProfile, error = null)
+    }
+    fun setHoldToMaturity(value: Boolean) = form.update {
+        it.copy(holdToMaturity = value, error = null)
+    }
+    /** Drops the manual structure so the built-in Rava library is used again. */
+    fun clearBondProfile() = form.update {
+        it.copy(
+            couponRateText = "",
+            bondFrequency = CouponFrequency.SEMIANNUAL,
+            bondAmortization = BondAmortizationKind.BULLET,
+            residualText = "",
+            bondLaw = BondLaw.ARGENTINA,
+            firstCoupon = null,
+            hasBondProfile = false,
+            error = null,
+        )
+    }
     fun clearError() = form.update { it.copy(error = null) }
     fun clearInfo() = form.update { it.copy(infoMessage = null) }
 
@@ -330,7 +387,15 @@ class HoldingEditorViewModel @Inject constructor(
                 quoteUnit = preset.quoteUnit,
                 marketKey = preset.marketKey,
                 settlementDays = preset.settlementDays,
+                maturity = preset.maturityDate ?: it.maturity,
                 isWallet = preset.symbol.equals("MP-ARS", ignoreCase = true),
+                couponRateText = "",
+                bondFrequency = CouponFrequency.SEMIANNUAL,
+                bondAmortization = BondAmortizationKind.BULLET,
+                residualText = "",
+                bondLaw = BondLaw.ARGENTINA,
+                firstCoupon = null,
+                hasBondProfile = false,
                 error = null,
             )
         }
@@ -372,6 +437,11 @@ class HoldingEditorViewModel @Inject constructor(
         )
 
         val isWallet = current.isWallet && current.assetType == AssetType.FCI
+        val bondProfile = if (current.assetType == AssetType.SOVEREIGN_BOND) {
+            buildBondProfile(current)
+        } else {
+            null
+        }
         val holding = Holding(
             id = current.id,
             symbol = current.symbol.trim().uppercase(),
@@ -389,6 +459,7 @@ class HoldingEditorViewModel @Inject constructor(
             quoteUnit = current.quoteUnit,
             isWallet = isWallet,
             settlementDays = if (current.assetType == AssetType.FCI) current.settlementDays else 1,
+            bondProfile = bondProfile,
         )
 
         form.update { it.copy(isSaving = true, error = null) }
@@ -439,8 +510,52 @@ class HoldingEditorViewModel @Inject constructor(
         quoteUnit = holding.quoteUnit,
         isWallet = holding.isWallet,
         settlementDays = holding.settlementDays,
+        couponRateText = holding.bondProfile?.couponRatePercent
+            ?.takeIf { it > 0.0 }
+            ?.let { it.toString().replace('.', ',') }
+            ?: "",
+        bondFrequency = holding.bondProfile?.frequency ?: CouponFrequency.SEMIANNUAL,
+        bondAmortization = holding.bondProfile?.amortization ?: BondAmortizationKind.BULLET,
+        residualText = holding.bondProfile?.residualPercent
+            ?.takeIf { it in 0.01..99.99 }
+            ?.let { it.toString().replace('.', ',') }
+            ?: "",
+        bondLaw = holding.bondProfile?.law ?: BondLaw.ARGENTINA,
+        firstCoupon = holding.bondProfile?.firstCouponDate,
+        holdToMaturity = holding.bondProfile?.holdToMaturity ?: true,
+        hasBondProfile = holding.bondProfile != null &&
+            ((holding.bondProfile.couponRatePercent > 0.0 && !holding.bondProfile.hasCustomSchedule) ||
+                holding.bondProfile.firstCouponEpochDay != null),
         isLoading = false,
     )
+
+    /**
+     * Returns the manual structure only when the user filled something or disabled
+     * `holdToMaturity`. Otherwise the holding keeps `bondProfile = null` and the
+     * built-in [SovereignBondCatalog] supplies the exact Rava schedule.
+     */
+    private fun buildBondProfile(form: HoldingForm): SovereignBondProfile? {
+        if (!form.hasBondProfile) {
+            if (form.holdToMaturity) return null
+            val base = SovereignBondCatalog.profileFor(form.symbol) ?: SovereignBondProfile()
+            return base.copy(holdToMaturity = false)
+        }
+        val coupon = form.couponRateText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+        val residual = form.residualText.trim().replace(',', '.').toDoubleOrNull() ?: 100.0
+        return SovereignBondProfile(
+            couponRatePercent = coupon.coerceAtLeast(0.0),
+            frequency = form.bondFrequency,
+            amortization = form.bondAmortization,
+            residualPercent = residual.takeIf { it in 0.01..100.0 } ?: 100.0,
+            firstCouponEpochDay = form.firstCoupon?.toEpochDay(),
+            maturityEpochDay = form.maturity?.toEpochDay() ?: SovereignBondCatalog
+                .profileFor(form.symbol)
+                ?.maturityEpochDay,
+            law = form.bondLaw,
+            sourceLabel = "Estructura manual",
+            holdToMaturity = form.holdToMaturity,
+        )
+    }
 
     private fun centsInput(cents: Long): String =
         if (cents <= 0) "" else (cents / 100.0).toString().replace('.', ',')

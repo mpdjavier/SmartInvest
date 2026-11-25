@@ -36,6 +36,7 @@ import com.smartinvest.domain.model.AssetType
 import com.smartinvest.domain.model.ComparaTasasCatalog
 import com.smartinvest.domain.model.ComparaTasasConfig
 import com.smartinvest.domain.model.CurrencyCode
+import com.smartinvest.domain.model.DollarSeriesKind
 import com.smartinvest.domain.model.FxRate
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.HoldingMovement
@@ -44,6 +45,7 @@ import com.smartinvest.domain.model.InstrumentQuote
 import com.smartinvest.domain.model.MacroMarketSnapshot
 import com.smartinvest.domain.model.MarketSource
 import com.smartinvest.domain.model.MarketSyncOutcome
+import com.smartinvest.domain.model.OfficialDollarPoint
 import com.smartinvest.domain.model.PortfolioSnapshot
 import com.smartinvest.domain.model.PortfolioValuation
 import com.smartinvest.domain.model.QuoteUnit
@@ -524,6 +526,37 @@ class InvestmentRepositoryImpl @Inject constructor(
             widgetRefresher.refresh()
         }
     }
+
+    override suspend fun officialDollarHistory(): Result<List<OfficialDollarPoint>> =
+        dollarHistory(DollarSeriesKind.OFICIAL)
+
+    override suspend fun dollarHistory(kind: DollarSeriesKind): Result<List<OfficialDollarPoint>> =
+        withContext(io) {
+            runCatching {
+                val raw = when (kind) {
+                    DollarSeriesKind.OFICIAL -> argentinaDatos.officialHistory()
+                    DollarSeriesKind.BLUE -> argentinaDatos.blueHistory()
+                    DollarSeriesKind.MEP -> argentinaDatos.mepHistory()
+                    DollarSeriesKind.MAYORISTA -> argentinaDatos.wholesaleHistory()
+                }
+                val points = raw
+                    .mapNotNull { dto ->
+                        val date = runCatching { LocalDate.parse(dto.fecha) }.getOrNull()
+                            ?: return@mapNotNull null
+                        val sell = (dto.venta ?: dto.compra)?.takeIf { it > 0.0 }
+                            ?: return@mapNotNull null
+                        OfficialDollarPoint(date = date, sell = sell)
+                    }
+                    // One close per day: keep the last entry of each date.
+                    .associateBy { it.date }
+                    .values
+                    .sortedBy { it.date }
+                require(points.isNotEmpty()) {
+                    "ArgentinaDatos no devolvió la serie del dólar ${kind.label.lowercase()}"
+                }
+                points
+            }
+        }
 
     override suspend fun refreshMacroMarket(force: Boolean): Result<MacroMarketSnapshot> =
         withContext(io) {

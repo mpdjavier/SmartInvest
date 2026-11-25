@@ -61,6 +61,7 @@ class SettingsRepositoryImpl @Inject constructor(
         val fundWatchlist = stringPreferencesKey("fund_watchlist_json")
         val remConfig = stringPreferencesKey("rem_config_json")
         val comparaTasasConfig = stringPreferencesKey("comparatasas_config_json")
+        val dollarSeasonalityYears = intPreferencesKey("dollar_seasonality_years")
     }
 
     override val settings: Flow<AppSettings> = context.settingsDataStore.data
@@ -103,6 +104,7 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[Keys.fundWatchlist] = settings.fundWatchlistJson
             prefs[Keys.remConfig] = settings.remConfigJson
             prefs[Keys.comparaTasasConfig] = settings.comparaTasasConfigJson
+            prefs[Keys.dollarSeasonalityYears] = settings.dollarSeasonalityYears
             prefs[Keys.initialized] = true
         }
     }
@@ -161,5 +163,6 @@ class SettingsRepositoryImpl @Inject constructor(
         remConfigJson = this[Keys.remConfig] ?: "",
         macroMarketJson = this[Keys.macroMarket] ?: "",
         comparaTasasConfigJson = this[Keys.comparaTasasConfig] ?: "",
+        dollarSeasonalityYears = this[Keys.dollarSeasonalityYears] ?: 3,
     )
 }

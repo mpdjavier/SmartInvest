@@ -17,6 +17,7 @@ import com.smartinvest.domain.model.QuoteUnit
 import com.smartinvest.domain.model.Wallet
 import com.smartinvest.domain.model.WalletType
 import com.smartinvest.domain.model.effectiveTnaPercent
+import com.smartinvest.domain.model.isHoldToMaturityBond
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -150,6 +151,36 @@ object DailyInterestEngine {
                     rawHolding
                 }
                 val label = holdingLabel(holding, duplicateSymbols)
+                if (holding.isHoldToMaturityBond()) {
+                    val finish = SovereignBondEngine.finishValuationOnDate(
+                        holding = holding,
+                        date = date,
+                        mepRate = mep,
+                    )
+                    if (finish != null) {
+                        if (finish.dailyInterestArsCents != 0L) {
+                            val baseText = if (holding.currency == CurrencyCode.USD) {
+                                MoneyFormatter.usd(finish.valueNativeCents)
+                            } else {
+                                MoneyFormatter.ars(finish.valueNativeCents)
+                            }
+                            lines += InterestLine(
+                                sourceId = "holding:${holding.id}",
+                                sourceName = label,
+                                kind = holdingKind(holding.assetType),
+                                currency = holding.currency,
+                                basisCents = finish.valueArsCents,
+                                tnaPercent = finish.tirPercent,
+                                quantity = holding.quantity,
+                                quoteUnit = holding.quoteUnit,
+                                dailyNativeCents = finish.dailyInterestNativeCents,
+                                dailyArsCents = finish.dailyInterestArsCents,
+                                explanation = "Tenencia a finish · TIR ${String.format(localeAr, "%.2f", finish.tirPercent)}% · devengado diario s/ $baseText",
+                            )
+                        }
+                        return@forEach
+                    }
+                }
                 val isFci = holding.assetType == AssetType.FCI || holding.source == MarketSource.CAFCI
                 val series = if (holding.marketKey.isNotBlank()) {
                     PortfolioValuationEngine.quotesFor(holding, quotes)
@@ -674,7 +705,7 @@ object DailyInterestEngine {
     private fun holdingKind(type: AssetType): InterestSourceKind = when (type) {
         AssetType.FCI -> InterestSourceKind.FCI
         AssetType.LECAP, AssetType.BONCAP -> InterestSourceKind.LECAP
-        AssetType.BOND -> InterestSourceKind.BOND
+        AssetType.BOND, AssetType.SOVEREIGN_BOND -> InterestSourceKind.BOND
         AssetType.CEDEAR -> InterestSourceKind.CEDEAR
         else -> InterestSourceKind.OTHER
     }
