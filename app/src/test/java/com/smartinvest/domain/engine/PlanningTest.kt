@@ -6,7 +6,6 @@ import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.LiquiditySource
 import com.smartinvest.domain.model.LiquidityTier
-import com.smartinvest.ui.planning.LiquiditySources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

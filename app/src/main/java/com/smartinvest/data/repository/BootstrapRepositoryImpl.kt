@@ -92,10 +92,13 @@ class BootstrapRepositoryImpl @Inject constructor(
             settings.markInitialized()
         }
 
-        // Apply the 16/11/2026 portfolio balances if not yet present in holdings.
         val existingHoldings = holdingDao.getAll()
-        if (existingHoldings.none { it.notes.contains("16/11/2026") }) {
-            runCatching { backupManager.syncExportedBrokerHoldings() }
+        val isIncompleteStartingPoint = (existingHoldings.size == 4 &&
+            existingHoldings.none { it.symbol == "ADCAP-BAL3" } &&
+            existingHoldings.any { it.symbol == "DOLARUSA" && it.currentValueCents == 1343L }) ||
+            (existingHoldings.size == 11 && db.snapshotDao().getAll().size < 2)
+        if (existingHoldings.isEmpty() || isIncompleteStartingPoint) {
+            runCatching { backupManager.resetToStartingPoint() }
         } else {
             existingHoldings.forEach { entity ->
                 val catalogProfile = com.smartinvest.domain.model.SovereignBondCatalog.profileFor(entity.symbol)

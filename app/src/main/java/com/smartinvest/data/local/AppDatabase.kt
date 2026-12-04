@@ -55,7 +55,7 @@ import com.smartinvest.data.local.entity.WalletEntity
         SettlementEntity::class,
         InstrumentQuoteEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

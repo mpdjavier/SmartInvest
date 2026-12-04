@@ -244,6 +244,9 @@ interface RateHistoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: RateHistoryEntity): Long
+
+    @Query("DELETE FROM rate_history")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -296,4 +299,7 @@ interface AlertDao {
 
     @Query("DELETE FROM alerts WHERE ABS(createdAt) < :before")
     suspend fun prune(before: Long)
+
+    @Query("DELETE FROM alerts")
+    suspend fun deleteAll()
 }

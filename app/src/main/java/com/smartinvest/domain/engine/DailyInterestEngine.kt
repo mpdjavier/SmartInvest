@@ -237,12 +237,25 @@ object DailyInterestEngine {
                     effectiveValueCents > 0L
                 ) {
                     val tna = holding.tnaPercent ?: 0.0
+                    val capCents = PortfolioReconciliationEngine.remuneratedCapCents(holding)
                     val accrued = holdingTnaAccruedCents[holding.id] ?: 0L
-                    val compoundedValue = effectiveValueCents + accrued
-                    val dailyNative = InterestCalculator.dailyInterestCents(compoundedValue, tna)
+                    val isAutoCompound = holding.autoCompoundDaily && holding.marketKey.isBlank()
+                    val rawBaseNative = if (isAutoCompound) {
+                        PortfolioValuationEngine.compoundedValueCents(
+                            principalCents = effectiveValueCents,
+                            tnaPercent = tna,
+                            anchorDate = PortfolioReconciliationEngine.manualValuationDate(holding),
+                            asOf = date,
+                            capCents = capCents,
+                        )
+                    } else {
+                        effectiveValueCents + accrued
+                    }
+                    val baseNative = InterestCalculator.remuneratedBalance(rawBaseNative, capCents)
+                    val dailyNative = InterestCalculator.dailyInterestCents(rawBaseNative, tna, capCents)
                     if (dailyNative != 0L) {
                         val dailyArs = toArs(dailyNative, holding.currency, mep)
-                        val basisArs = toArs(compoundedValue, holding.currency, mep)
+                        val basisArs = toArs(baseNative, holding.currency, mep)
                         lines += InterestLine(
                             sourceId = "holding:${holding.id}",
                             sourceName = label,
@@ -256,11 +269,16 @@ object DailyInterestEngine {
                                 holding = holding,
                                 tna = tna,
                                 mep = mep,
-                                basisNative = compoundedValue,
+                                basisNative = baseNative,
+                                rawBalanceNative = rawBaseNative,
+                                capCents = capCents,
                                 compounded = accrued > 0L,
+                                autoCompounded = isAutoCompound,
                             ),
                         )
-                        holdingTnaAccruedCents[holding.id] = accrued + dailyNative
+                        if (!isAutoCompound) {
+                            holdingTnaAccruedCents[holding.id] = accrued + dailyNative
+                        }
                     }
                 } else if (
                     series.size < 2 &&
@@ -644,11 +662,22 @@ object DailyInterestEngine {
         tna: Double,
         mep: Double,
         basisNative: Long = holding.currentValueCents,
+        rawBalanceNative: Long = basisNative,
+        capCents: Long = 0L,
         compounded: Boolean = false,
+        autoCompounded: Boolean = false,
     ): String = buildString {
-        append("Valuación ")
+        append(if (autoCompounded) "Cuenta remunerada · base " else "Valuación ")
         append(formatNative(basisNative, holding.currency))
-        if (compounded) append(" (con intereses acumulados)")
+        if (capCents > 0L && rawBalanceNative > capCents) {
+            append(" (tope ")
+            append(formatNative(capCents, holding.currency))
+            append(" s/ ")
+            append(formatNative(rawBalanceNative, holding.currency))
+            append(")")
+        } else if (compounded) {
+            append(" (con intereses acumulados)")
+        }
         append(" × TNA ")
         append(formatRate(tna))
         append(" ÷ 365")

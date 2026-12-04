@@ -74,6 +74,7 @@ fun HoldingEditorScreen(
     val context = LocalContext.current
     var showDatePicker by remember { mutableStateOf(false) }
     var showFirstCouponPicker by remember { mutableStateOf(false) }
+    var showAnchorPicker by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -160,6 +161,40 @@ fun HoldingEditorScreen(
         }
     }
 
+    if (showAnchorPicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = (state.anchorDate ?: java.time.LocalDate.now())
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showAnchorPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            viewModel.setAnchorDate(
+                                Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate(),
+                            )
+                        }
+                        showAnchorPicker = false
+                    },
+                ) { Text("Aceptar") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setAnchorDate(java.time.LocalDate.now())
+                        showAnchorPicker = false
+                    },
+                ) { Text("Hoy") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
     if (state.isLoading) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
             Spacer(Modifier.height(40.dp))
@@ -185,12 +220,12 @@ fun HoldingEditorScreen(
         SmartCard {
             SectionHeader(
                 title = "Presets con datos reales",
-                subtitle = "Rava (S30N6, T15E7, AO27, AO27D, SPY) y CAFCI (Adcap III, Mercado Fondo ARS/USD)",
+                subtitle = "Rava / CAFCI y cuentas remuneradas (por ejemplo, la cuenta USD de Galicia)",
             )
             Spacer(Modifier.height(8.dp))
             ChipRow(
                 options = MarketPresets.all,
-                selected = MarketPresets.all.firstOrNull { it.marketKey == state.marketKey }
+                selected = MarketPresets.all.firstOrNull { it.symbol == state.symbol }
                     ?: MarketPresets.all.first(),
                 label = { it.label },
                 onSelect = viewModel::applyPreset,
@@ -407,6 +442,158 @@ fun HoldingEditorScreen(
 
         SmartCard {
             SectionHeader(
+                title = "Rendimiento y capitalización",
+                subtitle = "TNA y crecimiento automático del saldo (cuenta remunerada)",
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = state.tnaText,
+                onValueChange = { value ->
+                    if (value.isEmpty() || value.all { it.isDigit() || it == ',' || it == '.' }) {
+                        viewModel.setTna(value)
+                    }
+                },
+                label = { Text("TNA % (opcional)") },
+                placeholder = { Text("Ej.: 24") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            AmountInput(
+                value = state.remuneratedCapText,
+                onValueChange = viewModel::setRemuneratedCap,
+                label = "Tope máximo remunerado (opcional)",
+                prefix = if (state.currency == CurrencyCode.USD) "US$" else "$",
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Podés poner más saldo, pero solo remunera hasta este límite (vacío = sin tope).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.currency == CurrencyCode.ARS) {
+                    TextButton(onClick = { viewModel.setRemuneratedCap("1000000") }) {
+                        Text("Tope $ 1M")
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Capitalización diaria", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "El saldo crece todos los días con la TNA (respetando el tope si lo hay), " +
+                            "sin cargar intereses a mano.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = state.autoCompoundDaily,
+                    onCheckedChange = viewModel::setAutoCompoundDaily,
+                )
+            }
+            if (state.autoCompoundDaily) {
+                Spacer(Modifier.height(10.dp))
+                DateField(
+                    label = "Capital inicial al",
+                    value = state.anchorDate?.let(Fmt::longDate) ?: "Hoy",
+                    onClick = { showAnchorPicker = true },
+                )
+                val principalCents = MoneyParser.parseToCents(state.valueText) ?: 0L
+                val capCents = MoneyParser.parseToCents(state.remuneratedCapText) ?: 0L
+                val tnaVal = state.tnaText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                val projectedCents = viewModel.projectedValueCents()
+                if (principalCents > 0L) {
+                    val effectiveBaseCents = com.smartinvest.domain.engine.InterestCalculator.remuneratedBalance(
+                        projectedCents,
+                        capCents,
+                    )
+                    val dailyInterestCents = com.smartinvest.domain.engine.InterestCalculator.dailyInterestCents(
+                        projectedCents,
+                        tnaVal,
+                        capCents,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    KeyValueRow(
+                        "Capital cargado",
+                        if (state.currency == CurrencyCode.USD) {
+                            Fmt.usd(principalCents)
+                        } else {
+                            Fmt.ars(principalCents)
+                        },
+                    )
+                    if (capCents > 0L) {
+                        KeyValueRow(
+                            "Base remunerada (tope ${if (state.currency == CurrencyCode.USD) Fmt.usd(capCents) else Fmt.ars(capCents)})",
+                            if (state.currency == CurrencyCode.USD) {
+                                Fmt.usd(effectiveBaseCents)
+                            } else {
+                                Fmt.ars(effectiveBaseCents)
+                            },
+                            valueColor = Amber,
+                        )
+                    }
+                    if (dailyInterestCents > 0L) {
+                        KeyValueRow(
+                            "Interés por día",
+                            if (state.currency == CurrencyCode.USD) {
+                                Fmt.signedUsd(dailyInterestCents)
+                            } else {
+                                Fmt.signedArs(dailyInterestCents)
+                            },
+                            valueColor = Emerald,
+                        )
+                    }
+                    val accruedCents = projectedCents - principalCents
+                    KeyValueRow(
+                        "Interés acumulado",
+                        if (state.currency == CurrencyCode.USD) {
+                            Fmt.signedUsd(accruedCents)
+                        } else {
+                            Fmt.signedArs(accruedCents)
+                        },
+                        valueColor = if (accruedCents >= 0L) Emerald else Rose,
+                    )
+                    KeyValueRow(
+                        "Saldo proyectado hoy",
+                        if (state.currency == CurrencyCode.USD) {
+                            Fmt.usd(projectedCents)
+                        } else {
+                            Fmt.ars(projectedCents)
+                        },
+                        valueColor = Sky,
+                        strong = true,
+                    )
+                    if (accruedCents > 0L) {
+                        TextButton(onClick = viewModel::capitalizeAccrued) {
+                            Text("Tomar el saldo proyectado como nuevo capital")
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Cargá la valuación actual más abajo para ver el saldo proyectado.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    "Al guardar sin cambiar el capital, el devengamiento continúa desde " +
+                        "la fecha de inicio. Si actualizás el capital, se reinicia desde hoy.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        SmartCard {
+            SectionHeader(
                 title = "Sumar, retirar o importar movimientos",
                 subtitle = "Actualiza valuación, costo neto e historial por fecha para calcular intereses día a día",
             )
@@ -592,18 +779,6 @@ fun HoldingEditorScreen(
                 prefix = if (state.currency == CurrencyCode.USD) "US$" else "$",
             )
         }
-
-        OutlinedTextField(
-            value = state.tnaText,
-            onValueChange = { value ->
-                if (value.isEmpty() || value.all { it.isDigit() || it == ',' || it == '.' }) {
-                    viewModel.setTna(value)
-                }
-            },
-            label = { Text("TNA % (opcional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
 
         DateField(
             label = "Vencimiento",

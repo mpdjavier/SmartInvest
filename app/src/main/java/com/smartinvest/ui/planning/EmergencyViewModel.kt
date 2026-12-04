@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.smartinvest.core.money.MoneyParser
 import com.smartinvest.domain.engine.EmergencyRedemptionPlanner
+import com.smartinvest.domain.engine.LiquiditySources
 import com.smartinvest.domain.engine.PortfolioValuationEngine
 import com.smartinvest.domain.model.LiquiditySource
 import com.smartinvest.domain.model.RedemptionPlan

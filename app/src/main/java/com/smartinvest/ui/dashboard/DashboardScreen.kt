@@ -38,17 +38,22 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,7 +107,6 @@ import kotlin.math.roundToLong
 @Composable
 fun DashboardScreen(
     onNewExpense: () -> Unit,
-    onFundMovement: () -> Unit,
     onOpenHousehold: () -> Unit,
     onOpenInvestments: () -> Unit,
     onOpenAlerts: () -> Unit,
@@ -199,6 +203,48 @@ fun DashboardScreen(
         }
 
         item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onNewExpense,
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .height(42.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Nuevo gasto", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onOpenSalary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Sueldo", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onOpenPortfolioReconciliation,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Saldos", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        item {
             PaymentsDueCard(
                 payments = state.upcomingPayments,
                 today = state.today,
@@ -280,68 +326,6 @@ fun DashboardScreen(
                     unread = state.unreadCount,
                     onOpenAlerts = onOpenAlerts,
                 )
-            }
-        }
-
-        item {
-            SmartCard {
-                SectionHeader(title = "Acciones rápidas")
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AssistChip(
-                        onClick = onNewExpense,
-                        label = { Text("Nuevo gasto") },
-                        leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onFundMovement,
-                        label = { Text("Fondo común") },
-                        leadingIcon = { Icon(Icons.Rounded.Savings, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenSalary,
-                        label = { Text("Repartir sueldo") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenEmergency,
-                        label = { Text("Rescate") },
-                        leadingIcon = { Icon(Icons.Rounded.HealthAndSafety, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenAnalytics,
-                        label = { Text("Analítica") },
-                        leadingIcon = { Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenExpenseSearch,
-                        label = { Text("Buscar gastos") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenExpenseReport,
-                        label = { Text("Reportes") },
-                        leadingIcon = { Icon(Icons.Rounded.Description, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenPortfolioReconciliation,
-                        label = { Text("Ajustar saldos") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenRem,
-                        label = { Text("Comparador REM") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp)) },
-                    )
-                    AssistChip(
-                        onClick = onOpenComparaTasas,
-                        label = { Text("ComparaTasas") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp)) },
-                    )
-                }
             }
         }
 
@@ -531,6 +515,7 @@ private fun PortfolioCard(
     val analytics = overview?.analytics
     val series = analytics?.series.orEmpty()
     val values = series.map { it.totalArsCents }
+    var showChart by remember { mutableStateOf(false) }
     SmartCard {
         SectionHeader(
             title = "Evolución patrimonial",
@@ -542,26 +527,25 @@ private fun PortfolioCard(
             actionLabel = "Analítica",
             onAction = onOpenAnalytics,
         )
-        Spacer(Modifier.height(12.dp))
-        if (values.size >= 2) {
-            PortfolioChart(
-                values = values,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp),
-                lineColor = Emerald,
-            )
-        } else {
-            InfoBanner(
-                "Todavía no hay suficientes snapshots. Se guarda uno por día para calcular 7d, 30d e YTD.",
-                color = Sky,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WindowPill(analytics?.change7d, Modifier.weight(1f))
             WindowPill(analytics?.change30d, Modifier.weight(1f))
             WindowPill(analytics?.ytd, Modifier.weight(1f))
+        }
+        if (values.size >= 2) {
+            TextButton(onClick = { showChart = !showChart }) {
+                Text(if (showChart) "Ocultar gráfico" else "Ver gráfico histórico")
+            }
+            if (showChart) {
+                PortfolioChart(
+                    values = values,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    lineColor = Emerald,
+                )
+            }
         }
     }
 }
@@ -608,18 +592,28 @@ private fun HouseholdCard(
         )
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val shownSpendCents = if (summary.totalSpendCents > 0L) {
+                summary.totalSpendCents
+            } else {
+                summary.ownSpendCents
+            }
+            val shownSpendCaption = when {
+                summary.totalSpendCents > 0L -> "Cuotas ${Fmt.ars(summary.installmentSpendCents)}"
+                summary.ownSpendCents > 0L -> "Gastos propios"
+                else -> "Cuotas ${Fmt.ars(summary.installmentSpendCents)}"
+            }
             StatTile(
                 label = "Gasto del mes",
-                value = Fmt.compact(summary.totalSpendCents),
-                caption = "Cuotas ${Fmt.ars(summary.installmentSpendCents)}",
+                value = Fmt.compact(shownSpendCents),
+                caption = shownSpendCaption,
                 accent = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             StatTile(
-                label = "Fondo común",
-                value = Fmt.compact(summary.fundBalanceCents),
-                caption = "Aportes ${Fmt.ars(summary.fundContributionsCents)}",
-                accent = Sky,
+                label = "Deuda pendiente",
+                value = Fmt.compact(summary.mainTransfer?.amountCents ?: 0L),
+                caption = if (summary.mainTransfer != null) "a transferir" else "sin deuda",
+                accent = if (summary.mainTransfer != null) Amber else Emerald,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -754,33 +748,35 @@ private fun ComparaTasasDashboardCard(
     val active = config.activeCategories
     val items = config.catalog.items
     val locale = java.util.Locale.forLanguageTag("es-AR")
+    var expanded by remember { mutableStateOf(false) }
+    val visibleCategories = if (expanded) active else active.take(2)
     SmartCard {
         SectionHeader(
             title = "Resumen ComparaTasas",
             subtitle = if (active.isEmpty()) {
                 "Elegí qué secciones ver desde el formulario"
             } else {
-                "${active.size} secciones tildadas · top por categoría"
+                "${active.size} secciones · top por categoría"
             },
-            actionLabel = "Qué ver / Ver todo",
+            actionLabel = "Ver todo",
             onAction = onOpenComparaTasas,
         )
         Spacer(Modifier.height(10.dp))
         if (active.isEmpty()) {
             Text(
-                "No hay categorías seleccionadas. Tocá «Qué ver / Ver todo» para tildar cuentas remuneradas, FCI, plazos fijos, USD, cripto o comisiones.",
+                "No hay categorías seleccionadas. Tocá «Ver todo» para tildar cuentas remuneradas, FCI, plazos fijos, USD, cripto o comisiones.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else if (items.isEmpty()) {
             Text(
-                "Tocá «Qué ver / Ver todo» o el botón Actualizar arriba a la derecha para descargar el relevamiento de ComparaTasas.",
+                "Tocá «Ver todo» o el botón Actualizar arriba a la derecha para descargar el relevamiento de ComparaTasas.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                active.forEach { category ->
+                visibleCategories.forEach { category ->
                     val topItems = sortItemsForCategory(
                         category,
                         items.filter { it.categoryName == category.name },
@@ -809,6 +805,17 @@ private fun ComparaTasasDashboardCard(
                                 }
                             }
                         }
+                    }
+                }
+                if (active.size > 2) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(
+                            if (expanded) {
+                                "Ver menos"
+                            } else {
+                                "Mostrar ${active.size - 2} secciones más"
+                            },
+                        )
                     }
                 }
             }

@@ -30,7 +30,6 @@ data class ExpenseEditorData(
     val members: List<HouseholdMember> = emptyList(),
     val categories: List<HouseholdCategory> = emptyList(),
     val cards: List<CreditCard> = emptyList(),
-    val fundBalanceCents: Long = 0,
     val walletHoldings: List<Holding> = emptyList(),
     /** Descriptions already used, most recent first, for autocomplete. */
     val previousDescriptions: List<String> = emptyList(),
@@ -102,12 +101,10 @@ class ExpenseEditorViewModel @Inject constructor(
 
     private val dataFlow = combine(
         baseDataFlow,
-        repository.observeFundBalance(),
         investments.observeWalletHoldings(),
         repository.observeExpenseDescriptions(),
-    ) { base, fundBalance, walletHoldings, previousDescriptions ->
+    ) { base, walletHoldings, previousDescriptions ->
         base.copy(
-            fundBalanceCents = fundBalance,
             walletHoldings = walletHoldings,
             previousDescriptions = previousDescriptions,
         )
@@ -280,12 +277,6 @@ class ExpenseEditorViewModel @Inject constructor(
         }
         if (method == ExpensePaymentMethod.CREDIT && current.cardId == null) {
             form.update { it.copy(error = "Elegí una tarjeta de crédito") }
-            return
-        }
-        val effectiveFundBalance = latestData.fundBalanceCents +
-            if (current.originalPaymentMethod == ExpensePaymentMethod.COMMON_FUND) current.originalAmountCents else 0L
-        if (method == ExpensePaymentMethod.COMMON_FUND && amount > effectiveFundBalance) {
-            form.update { it.copy(error = "El fondo común no alcanza para este gasto") }
             return
         }
         if (method == ExpensePaymentMethod.WALLET_FCI) {

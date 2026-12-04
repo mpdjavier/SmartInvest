@@ -3,7 +3,6 @@ package com.smartinvest.widget
 import com.smartinvest.core.money.MoneyFormatter
 import com.smartinvest.core.time.DateUtils
 import com.smartinvest.data.local.dao.ExpenseDao
-import com.smartinvest.data.local.dao.FundMovementDao
 import com.smartinvest.data.local.dao.FxRateDao
 import com.smartinvest.data.local.dao.HoldingDao
 import com.smartinvest.data.local.dao.InstrumentQuoteDao
@@ -41,7 +40,6 @@ class WidgetDataLoader @Inject constructor(
     private val fxRateDao: FxRateDao,
     private val memberDao: MemberDao,
     private val expenseDao: ExpenseDao,
-    private val fundDao: FundMovementDao,
     private val settings: SettingsRepository,
 ) {
 
@@ -66,24 +64,22 @@ class WidgetDataLoader @Inject constructor(
         val members = memberDao.observeAll().first().map { it.toDomain() }
         val cash = expenseDao.observeCashForMonth(month.toString()).first().map { it.toMonthlyItem(month) }
         val installments = expenseDao.observeInstallmentRows(month.toString()).first().map { it.toMonthlyItem() }
-        val movements = fundDao.observeForMonth(month.toString()).first().map { it.toDomain() }
-        val balance = fundDao.observeBalance().first()
 
         val summary = SettlementCalculator.calculate(
             month = month,
             members = members,
             expenses = cash + installments,
-            fundMovements = movements,
-            fundBalanceCents = balance,
+            fundMovements = emptyList(),
+            fundBalanceCents = 0L,
         )
 
         val household = when {
-            !summary.hasActivity -> "Hogar: sin movimientos este mes · Fondo ${money(balance, currentSettings.hideAmounts)}"
+            !summary.hasActivity -> "Hogar: sin movimientos este mes"
             summary.mainTransfer != null -> {
                 val transfer = summary.mainTransfer!!
                 "${transfer.fromName} → ${transfer.toName}: ${money(transfer.amountCents, currentSettings.hideAmounts)} para empatar"
             }
-            else -> "Hogar: cuentas equilibradas · Fondo ${money(balance, currentSettings.hideAmounts)}"
+            else -> "Hogar: cuentas equilibradas"
         }
 
         return WidgetData(

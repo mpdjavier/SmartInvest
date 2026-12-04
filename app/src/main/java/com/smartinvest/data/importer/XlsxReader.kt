@@ -95,59 +95,47 @@ object XlsxReader {
     }
 
     private fun Document.elements(name: String): List<Element> {
-        val nodes = getElementsByTagName(name)
-        val result = ArrayList<Element>(nodes.length)
+        val nodes = getElementsByTagName("*")
+        val result = ArrayList<Element>()
         for (index in 0 until nodes.length) {
-            (nodes.item(index) as? Element)?.let(result::add)
+            val element = nodes.item(index) as? Element ?: continue
+            if (localName(element.tagName) == name) result += element
         }
         return result
     }
 
     private fun parseRelationships(xml: ByteArray): Map<String, String> {
         val result = HashMap<String, String>()
-        parseXml(xml).getElementsByTagName("Relationship").let { nodes ->
-            for (index in 0 until nodes.length) {
-                val element = nodes.item(index) as? Element ?: continue
-                val id = element.getAttribute("Id")
-                val target = element.getAttribute("Target")
-                if (id.isNotBlank() && target.isNotBlank()) result[id] = target
-            }
+        parseXml(xml).elements("Relationship").forEach { element ->
+            val id = element.getAttribute("Id")
+            val target = element.getAttribute("Target")
+            if (id.isNotBlank() && target.isNotBlank()) result[id] = target
         }
         return result
     }
 
     private fun parseWorkbook(xml: ByteArray): List<Pair<String, String>> {
         val document = parseXml(xml)
-        val sheets = document.getElementsByTagName("sheet")
-        return buildList {
-            for (index in 0 until sheets.length) {
-                val element = sheets.item(index) as? Element ?: continue
-                val name = element.getAttribute("name").ifBlank { "Hoja ${index + 1}" }
-                // With namespace processing disabled the relationship id keeps
-                // its "r:" prefix; some writers use a bare "id".
-                val id = element.getAttribute("r:id").ifBlank { element.getAttribute("id") }
-                add(name to id)
-            }
+        return document.elements("sheet").mapIndexed { index, element ->
+            val name = element.getAttribute("name").ifBlank { "Hoja ${index + 1}" }
+            // With namespace processing disabled the relationship id keeps
+            // its "r:" prefix; some writers use a bare "id".
+            val id = element.getAttribute("r:id").ifBlank { element.getAttribute("id") }
+            name to id
         }
     }
 
     private fun parseSharedStrings(xml: ByteArray): List<String> =
-        parseXml(xml).getElementsByTagName("si").let { nodes ->
-            buildList {
-                for (index in 0 until nodes.length) {
-                    val element = nodes.item(index) as? Element ?: continue
-                    add(element.textContent.orEmpty())
-                }
-            }
+        parseXml(xml).elements("si").map { element ->
+            element.textContent.orEmpty()
         }
 
     private fun parseSheet(xml: ByteArray, sharedStrings: List<String>): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val document = parseXml(xml)
-        val rowNodes = document.getElementsByTagName("row")
+        val rowNodes = document.elements("row")
 
-        for (rowIndex in 0 until rowNodes.length) {
-            val row = rowNodes.item(rowIndex) as? Element ?: continue
+        for (row in rowNodes) {
             val cells = sortedMapOf<Int, String>()
             row.children("c").forEach { cell ->
                 val reference = cell.getAttribute("r")

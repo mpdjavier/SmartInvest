@@ -34,7 +34,8 @@ data class ExpenseSearchUiState(
     val totalCents: Long = 0L,
     val monthBuckets: List<ExpenseMonthBucket> = emptyList(),
 ) {
-    val paymentMethods: List<ExpensePaymentMethod> get() = ExpensePaymentMethod.entries
+    val paymentMethods: List<ExpensePaymentMethod>
+        get() = ExpensePaymentMethod.entries.filterNot { it == ExpensePaymentMethod.COMMON_FUND }
 }
 
 /**

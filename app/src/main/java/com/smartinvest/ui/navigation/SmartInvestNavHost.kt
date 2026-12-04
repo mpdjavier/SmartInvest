@@ -52,12 +52,9 @@ import com.smartinvest.ui.alerts.AlertsScreen
 import com.smartinvest.ui.analytics.AnalyticsScreen
 import com.smartinvest.ui.dashboard.DashboardScreen
 import com.smartinvest.ui.household.ExpenseEditorScreen
-import com.smartinvest.ui.household.ExpenseReportScreen
-import com.smartinvest.ui.household.ExpenseSearchScreen
-import com.smartinvest.ui.household.FundMovementScreen
+import com.smartinvest.ui.household.ExpenseHistoryHubScreen
 import com.smartinvest.ui.household.HouseholdScreen
-import com.smartinvest.ui.household.PaymentAgendaScreen
-import com.smartinvest.ui.household.PaymentCalendarScreen
+import com.smartinvest.ui.household.PaymentsHubScreen
 import com.smartinvest.ui.household.ReceiptImportScreen
 import com.smartinvest.ui.importer.ImportScreen
 import com.smartinvest.ui.investments.BondDetailScreen
@@ -89,7 +86,6 @@ object Routes {
     const val SETTINGS = "settings"
 
     const val EXPENSE_EDITOR = "expense_editor/{month}?expenseId={expenseId}"
-    const val FUND_EDITOR = "fund_editor/{month}"
     const val HOLDING_EDITOR = "holding_editor/{holdingId}"
     const val HOLDING_DETAIL = "holding_detail/{holdingId}"
     const val ANALYTICS = "analytics"
@@ -114,7 +110,6 @@ object Routes {
 
     fun expenseEditor(month: YearMonth, expenseId: Long = 0L): String =
         "expense_editor/$month?expenseId=$expenseId"
-    fun fundEditor(month: YearMonth): String = "fund_editor/$month"
     fun holdingEditor(holdingId: Long = 0L): String = "holding_editor/$holdingId"
     fun holdingDetail(holdingId: Long): String = "holding_detail/$holdingId"
     fun bondDetail(holdingId: Long): String = "bond_detail/$holdingId"
@@ -137,7 +132,6 @@ private val tabs = listOf(
 
 private val secondaryTitles = mapOf(
     Routes.EXPENSE_EDITOR to "Nuevo gasto",
-    Routes.FUND_EDITOR to "Fondo común",
     Routes.HOLDING_EDITOR to "Activo",
     Routes.HOLDING_DETAIL to "Activo y movimientos",
     Routes.ANALYTICS to "Analítica",
@@ -150,10 +144,10 @@ private val secondaryTitles = mapOf(
     Routes.REBALANCING to "Asistente macro",
     Routes.REM to "Comparador REM",
     Routes.RECEIPT_IMPORT to "Importar comprobante",
-    Routes.PAYMENT_AGENDA to "Agenda de pagos",
-    Routes.PAYMENT_CALENDAR to "Calendario de pagos",
-    Routes.EXPENSE_SEARCH to "Buscar gastos",
-    Routes.EXPENSE_REPORT to "Reportes de gastos",
+    Routes.PAYMENT_AGENDA to "Vencimientos y recurrentes",
+    Routes.PAYMENT_CALENDAR to "Vencimientos y recurrentes",
+    Routes.EXPENSE_SEARCH to "Historial y reportes",
+    Routes.EXPENSE_REPORT to "Historial y reportes",
     Routes.PORTFOLIO_RECONCILIATION to "Ajuste y control de cartera",
     Routes.FUND_EVALUATOR to "Evaluador FCI",
     Routes.COMPARATASAS to "Resumen ComparaTasas",
@@ -266,7 +260,6 @@ fun SmartInvestNavHost(
             composable(Routes.DASHBOARD) {
                 DashboardScreen(
                     onNewExpense = { navController.navigate(Routes.expenseEditor(YearMonth.now())) },
-                    onFundMovement = { navController.navigate(Routes.fundEditor(YearMonth.now())) },
                     onOpenHousehold = { navigateTopLevel(Routes.HOUSEHOLD) },
                     onOpenInvestments = { navigateTopLevel(Routes.INVESTMENTS) },
                     onOpenAlerts = { navController.navigate(Routes.ALERTS) },
@@ -288,17 +281,18 @@ fun SmartInvestNavHost(
                     onEditExpense = { month, expenseId ->
                         navController.navigate(Routes.expenseEditor(month, expenseId))
                     },
-                    onFundMovement = { month -> navController.navigate(Routes.fundEditor(month)) },
                     onOpenSettings = { navigateTopLevel(Routes.SETTINGS) },
                     onOpenPaymentAgenda = { navController.navigate(Routes.PAYMENT_AGENDA) },
                     onOpenPaymentCalendar = { navController.navigate(Routes.PAYMENT_CALENDAR) },
                     onOpenExpenseSearch = { navController.navigate(Routes.EXPENSE_SEARCH) },
                     onOpenExpenseReport = { navController.navigate(Routes.EXPENSE_REPORT) },
+                    onOpenImport = { navController.navigate(Routes.IMPORT) },
                 )
             }
 
             composable(Routes.EXPENSE_SEARCH) {
-                ExpenseSearchScreen(
+                ExpenseHistoryHubScreen(
+                    initialTab = 0,
                     onEditExpense = { month, expenseId ->
                         navController.navigate(Routes.expenseEditor(month, expenseId))
                     },
@@ -306,7 +300,8 @@ fun SmartInvestNavHost(
             }
 
             composable(Routes.EXPENSE_REPORT) {
-                ExpenseReportScreen(
+                ExpenseHistoryHubScreen(
+                    initialTab = 1,
                     onEditExpense = { month, expenseId ->
                         navController.navigate(Routes.expenseEditor(month, expenseId))
                     },
@@ -314,13 +309,11 @@ fun SmartInvestNavHost(
             }
 
             composable(Routes.PAYMENT_AGENDA) {
-                PaymentAgendaScreen(
-                    onOpenCalendar = { navController.navigate(Routes.PAYMENT_CALENDAR) },
-                )
+                PaymentsHubScreen(initialTab = 0)
             }
 
             composable(Routes.PAYMENT_CALENDAR) {
-                PaymentCalendarScreen()
+                PaymentsHubScreen(initialTab = 1)
             }
 
             composable(Routes.INVESTMENTS) {
@@ -390,13 +383,6 @@ fun SmartInvestNavHost(
                     onBack = { navController.popBackStack() },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 )
-            }
-
-            composable(
-                route = Routes.FUND_EDITOR,
-                arguments = listOf(navArgument("month") { type = NavType.StringType }),
-            ) {
-                FundMovementScreen(onBack = { navController.popBackStack() })
             }
 
             composable(

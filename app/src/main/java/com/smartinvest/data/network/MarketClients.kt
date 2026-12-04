@@ -44,6 +44,8 @@ data class MarketPreset(
     val settlementDays: Int = 1,
     /** Maturity date for bonds / letters, when known. */
     val maturityDate: LocalDate? = null,
+    /** Remunerated account that projects its principal forward with the TNA. */
+    val autoCompoundDaily: Boolean = false,
 )
 
 object MarketPresets {
@@ -154,6 +156,17 @@ object MarketPresets {
             quoteUnit = QuoteUnit.PER_UNIT,
             marketKey = "cafci:1522:4557",
             settlementDays = 0,
+        ),
+        MarketPreset(
+            label = "Cuenta USD remunerada",
+            symbol = "GAL-USD",
+            name = "Cuenta remunerada USD (Galicia)",
+            assetType = AssetType.OTHER,
+            currency = CurrencyCode.USD,
+            quoteUnit = QuoteUnit.PER_UNIT,
+            marketKey = "",
+            settlementDays = 0,
+            autoCompoundDaily = true,
         ),
     )
 }

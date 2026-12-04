@@ -286,6 +286,98 @@ class SettlementCalculatorTest {
     }
 
     @Test
+    fun `cumulative balance includes every month and prior payments`() {
+        val may = YearMonth.of(2025, 5)
+        val june = YearMonth.of(2025, 6)
+        val expenses = listOf(
+            expense(1, me.id, 60_000_00).copy(date = LocalDate.of(2025, 5, 10)),
+            expense(2, mom.id, 20_000_00).copy(date = LocalDate.of(2025, 5, 11)),
+            expense(3, me.id, 40_000_00).copy(date = LocalDate.of(2025, 6, 10)),
+        )
+        // A payment registered in May must keep reducing the running balance in June.
+        val registered = listOf(
+            RegisteredSettlement(
+                id = 103,
+                month = may,
+                fromMemberId = mom.id,
+                fromName = mom.name,
+                toMemberId = me.id,
+                toName = me.name,
+                amountCents = 15_000_00L,
+                date = LocalDate.of(2025, 5, 20),
+                note = "Pago de mayo",
+                createdAt = 1_000L,
+            ),
+        )
+        val cumulative = SettlementCalculator.calculateCumulative(
+            members = listOf(me, mom),
+            expenses = expenses,
+            fundMovements = emptyList(),
+            fundBalanceCents = 0,
+            settlements = registered,
+            month = june,
+        )
+
+        assertEquals(120_000_00L, cumulative.totalSpendCents)
+        assertEquals(60_000_00L, cumulative.fairShareCents)
+        assertEquals(1, cumulative.transfers.size)
+        assertEquals(mom.id, cumulative.transfers.single().fromMemberId)
+        assertEquals(25_000_00L, cumulative.transfers.single().amountCents)
+    }
+
+    @Test
+    fun `changing a shared expense to own recalculates totals and debt`() {
+        val shared = listOf(
+            expense(1, me.id, 60_000_00),
+            expense(2, mom.id, 20_000_00),
+        )
+        val before = SettlementCalculator.calculate(month, listOf(me, mom), shared, emptyList(), 0)
+        assertEquals(80_000_00L, before.totalSpendCents)
+        assertEquals(40_000_00L, before.fairShareCents)
+        assertEquals(20_000_00L, before.transfers.single().amountCents)
+
+        // The same expense is edited to "own": it leaves the shared split and the debt
+        // must be recomputed from the remaining shared spend.
+        val after = SettlementCalculator.calculate(
+            month = month,
+            members = listOf(me, mom),
+            expenses = listOf(shared[0], shared[1].copy(scope = ExpenseScope.OWN)),
+            fundMovements = emptyList(),
+            fundBalanceCents = 0,
+        )
+
+        assertEquals(60_000_00L, after.totalSpendCents)
+        assertEquals(20_000_00L, after.ownSpendCents)
+        assertEquals(0L, after.otherSpendCents)
+        assertEquals(30_000_00L, after.fairShareCents)
+        assertEquals(1, after.transfers.size)
+        assertEquals(mom.id, after.transfers.single().fromMemberId)
+        assertEquals(me.id, after.transfers.single().toMemberId)
+        assertEquals(30_000_00L, after.transfers.single().amountCents)
+    }
+
+    @Test
+    fun `changing a shared expense to the other party removes it from the split`() {
+        val shared = listOf(
+            expense(1, me.id, 60_000_00),
+            expense(2, me.id, 20_000_00),
+        )
+        val after = SettlementCalculator.calculate(
+            month = month,
+            members = listOf(me, mom),
+            expenses = listOf(shared[0], shared[1].copy(scope = ExpenseScope.OTHER)),
+            fundMovements = emptyList(),
+            fundBalanceCents = 0,
+        )
+
+        assertEquals(60_000_00L, after.totalSpendCents)
+        assertEquals(20_000_00L, after.otherSpendCents)
+        assertEquals(0L, after.ownSpendCents)
+        assertEquals(30_000_00L, after.fairShareCents)
+        assertEquals(30_000_00L, after.transfers.single().amountCents)
+    }
+
+    @Test
     fun `own and other party expenses are tracked separately and never divided`() {
         val expenses = listOf(
             expense(1, me.id, 60_000_00),

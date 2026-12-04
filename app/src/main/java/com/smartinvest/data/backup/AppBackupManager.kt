@@ -1,5 +1,6 @@
 package com.smartinvest.data.backup
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.smartinvest.data.local.AppDatabase
 import com.smartinvest.data.local.dao.CategoryDao
@@ -43,9 +44,12 @@ import com.smartinvest.domain.model.FundMovementType
 import com.smartinvest.domain.model.HoldingMovementType
 import com.smartinvest.domain.model.MarketSource
 import com.smartinvest.domain.model.QuoteUnit
+import com.smartinvest.domain.model.ThemeMode
+import com.smartinvest.domain.model.ThemeStyle
 import com.smartinvest.domain.model.WalletType
 import com.smartinvest.domain.repository.InvestmentRepository
 import com.smartinvest.domain.repository.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -82,6 +86,8 @@ data class BackupSettingsDto(
     val carryExcludedPatterns: String = "Mercado Pago, viaje",
     val notificationsEnabled: Boolean = true,
     val hideAmounts: Boolean = false,
+    val themeMode: String = "SYSTEM",
+    val themeStyle: String = "TERMINAL",
     val paymentAgendaJson: String = "",
     val fundWatchlistJson: String = "",
     val remConfigJson: String = "",
@@ -222,6 +228,8 @@ data class BackupHoldingDto(
     val settlementDays: Int = 1,
     /** Serialized sovereign-bond cash-flow profile; empty for other assets. */
     val bondProfileJson: String = "",
+    /** Remunerated account that projects the principal forward every day with its TNA. */
+    val autoCompoundDaily: Boolean = false,
 )
 
 @Serializable
@@ -308,6 +316,7 @@ data class AppBackupPayload(
 
 @Singleton
 class AppBackupManager @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val db: AppDatabase,
     private val memberDao: MemberDao,
     private val categoryDao: CategoryDao,
@@ -370,6 +379,8 @@ class AppBackupManager @Inject constructor(
                 carryExcludedPatterns = s.carryExcludedPatterns,
                 notificationsEnabled = s.notificationsEnabled,
                 hideAmounts = s.hideAmounts,
+                themeMode = s.themeMode.name,
+                themeStyle = s.themeStyle.name,
                 paymentAgendaJson = s.paymentAgendaJson,
                 fundWatchlistJson = s.fundWatchlistJson,
                 remConfigJson = s.remConfigJson,
@@ -485,6 +496,7 @@ class AppBackupManager @Inject constructor(
                     isWallet = it.isWallet,
                     settlementDays = it.settlementDays,
                     bondProfileJson = it.bondProfileJson,
+                    autoCompoundDaily = it.autoCompoundDaily,
                 )
             },
             holdingMovements = holdingMovementDao.getAll().map {
@@ -546,34 +558,36 @@ class AppBackupManager @Inject constructor(
         serialize(payload)
     }
 
-    suspend fun importBackupJson(rawJson: String): String = withContext(io) {
+    suspend fun importBackupJson(
+        rawJson: String,
+        restoreSettings: Boolean = true,
+    ): String = withContext(io) {
         val payload = deserialize(rawJson)
         val s = payload.settings
         val deduped = BackupHoldingDedupe.apply(payload.holdings)
 
         db.withTransaction {
-            // Restaurar es autoritativo: vaciamos cada tabla que venga en el
-            // respaldo antes de reinsertarla. Así los ids exportados por otra
+            // Restaurar es autoritativo: vaciamos todas las tablas antes de
+            // reinsertar el respaldo. Así los ids exportados por otra
             // instalación no conviven con filas locales (semillas del primer
             // arranque, altas posteriores) y no aparecen activos duplicados.
-            if (payload.installments.isNotEmpty() || payload.expenses.isNotEmpty()) {
-                installmentDao.deleteAll()
-            }
-            if (payload.expenses.isNotEmpty()) expenseDao.deleteAll()
-            if (payload.fundMovements.isNotEmpty()) fundMovementDao.deleteAll()
-            if (payload.settlements.isNotEmpty()) settlementDao.deleteAll()
-            if (payload.wallets.isNotEmpty()) walletDao.deleteAll()
-            if (deduped.holdings.isNotEmpty() || payload.holdingMovements.isNotEmpty()) {
-                holdingMovementDao.deleteAll()
-            }
-            if (deduped.holdings.isNotEmpty()) holdingDao.deleteAll()
-            if (payload.creditCards.isNotEmpty()) creditCardDao.deleteAll()
-            if (payload.categories.isNotEmpty()) categoryDao.deleteAll()
-            if (payload.members.isNotEmpty()) memberDao.deleteAll()
-            if (payload.instrumentQuotes.isNotEmpty()) instrumentQuoteDao.deleteAll()
-            if (payload.salaryPlans.isNotEmpty()) salaryPlanDao.deleteAll()
-            if (payload.snapshots.isNotEmpty()) snapshotDao.deleteAll()
-            if (payload.fxRates.isNotEmpty()) fxRateDao.deleteAll()
+            // El orden respeta la única foreign key real (installments -> expenses).
+            installmentDao.deleteAll()
+            expenseDao.deleteAll()
+            fundMovementDao.deleteAll()
+            settlementDao.deleteAll()
+            holdingMovementDao.deleteAll()
+            holdingDao.deleteAll()
+            walletDao.deleteAll()
+            creditCardDao.deleteAll()
+            categoryDao.deleteAll()
+            memberDao.deleteAll()
+            instrumentQuoteDao.deleteAll()
+            salaryPlanDao.deleteAll()
+            snapshotDao.deleteAll()
+            fxRateDao.deleteAll()
+            db.rateHistoryDao().deleteAll()
+            db.alertDao().deleteAll()
 
             if (payload.members.isNotEmpty()) {
                 memberDao.upsertAll(
@@ -639,6 +653,7 @@ class AppBackupManager @Inject constructor(
                             isWallet = it.isWallet,
                             settlementDays = it.settlementDays,
                             bondProfileJson = it.bondProfileJson,
+                            autoCompoundDaily = it.autoCompoundDaily,
                         )
                     },
                 )
@@ -804,8 +819,9 @@ class AppBackupManager @Inject constructor(
             }
         }
 
-        settingsRepository.update(
-            AppSettings(
+        if (restoreSettings) {
+            settingsRepository.update(
+                AppSettings(
                 salaryFciPercent = s.salaryFciPercent,
                 salaryLecapPercent = s.salaryLecapPercent,
                 salaryMepPercent = s.salaryMepPercent,
@@ -831,13 +847,20 @@ class AppBackupManager @Inject constructor(
                 carryExcludedPatterns = s.carryExcludedPatterns,
                 notificationsEnabled = s.notificationsEnabled,
                 hideAmounts = s.hideAmounts,
+                themeMode = runCatching { ThemeMode.valueOf(s.themeMode) }.getOrDefault(ThemeMode.SYSTEM),
+                themeStyle = runCatching { ThemeStyle.valueOf(s.themeStyle) }.getOrDefault(ThemeStyle.TERMINAL),
                 paymentAgendaJson = s.paymentAgendaJson,
                 fundWatchlistJson = s.fundWatchlistJson,
                 remConfigJson = s.remConfigJson,
                 macroMarketJson = s.macroMarketJson,
                 comparaTasasConfigJson = s.comparaTasasConfigJson,
-            ),
-        )
+                ),
+            )
+        } else {
+            // "Empezar de cero" resets financial data but must keep the user's
+            // preferences. Marking initialized prevents the first-run seed.
+            settingsRepository.markInitialized()
+        }
 
         runCatching { investmentRepository.refreshSnapshot() }
         val duplicateNote = if (deduped.removed > 0) {
@@ -846,6 +869,18 @@ class AppBackupManager @Inject constructor(
             ""
         }
         "Respaldo restaurado: ${deduped.holdings.size} tenencias, ${payload.expenses.size} gastos y configuración.$duplicateNote"
+    }
+
+    /**
+     * Restores the bundled "starting point" built from the September–November
+     * 2026 statements: own expenses, current balances and holdings, with no
+     * common-fund movements, settlements or pending debt.
+     */
+    suspend fun resetToStartingPoint(): String = withContext(io) {
+        val raw = context.assets.open("starting_point.json")
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+        importBackupJson(raw, restoreSettings = false)
     }
 
     /**
@@ -918,7 +953,13 @@ class AppBackupManager @Inject constructor(
                 }
                 val resolvedQty = when {
                     spec.quantity > 0.0 -> spec.quantity
-                    match != null && match.quantity > 0.0 && !spec.symbol.equals("AO27D", ignoreCase = true) -> match.quantity
+                    match != null && match.quantity > 0.0 && !spec.symbol.equals("AO27D", ignoreCase = true) -> {
+                        if (match.currentValueCents > 0L && spec.valueCents > 0L && spec.valueCents != match.currentValueCents) {
+                            match.quantity * (spec.valueCents.toDouble() / match.currentValueCents.toDouble())
+                        } else {
+                            match.quantity
+                        }
+                    }
                     else -> 0.0
                 }
                 val resolvedWallet = when {

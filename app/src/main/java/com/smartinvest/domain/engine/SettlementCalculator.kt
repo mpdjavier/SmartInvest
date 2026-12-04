@@ -38,6 +38,52 @@ object SettlementCalculator {
         fundMovements: List<FundMovement>,
         fundBalanceCents: Long,
         settlements: List<RegisteredSettlement> = emptyList(),
+    ): HouseholdSummary = calculateInternal(
+        month = month,
+        members = members,
+        expenses = expenses,
+        fundMovements = fundMovements,
+        fundBalanceCents = fundBalanceCents,
+        settlements = settlements,
+        includeAllSettlements = false,
+    )
+
+    /**
+     * Accumulated household balance over the whole history.
+     *
+     * Same policy as [calculate], but:
+     * - [expenses] should already contain every occurred expense/installment,
+     * - every registered payment reduces the accumulated debt, regardless of the
+     *   month it was recorded in (a payment is money that already changed hands).
+     *
+     * The result is a single running total: no month filter. [month] is only used
+     * as a label for the summary object.
+     */
+    fun calculateCumulative(
+        members: List<HouseholdMember>,
+        expenses: List<MonthlyExpenseItem>,
+        fundMovements: List<FundMovement>,
+        fundBalanceCents: Long,
+        settlements: List<RegisteredSettlement> = emptyList(),
+        month: YearMonth = YearMonth.now(),
+    ): HouseholdSummary = calculateInternal(
+        month = month,
+        members = members,
+        expenses = expenses,
+        fundMovements = fundMovements,
+        fundBalanceCents = fundBalanceCents,
+        settlements = settlements,
+        includeAllSettlements = true,
+    )
+
+    private fun calculateInternal(
+        month: YearMonth,
+        members: List<HouseholdMember>,
+        expenses: List<MonthlyExpenseItem>,
+        fundMovements: List<FundMovement>,
+        fundBalanceCents: Long,
+        settlements: List<RegisteredSettlement>,
+        includeAllSettlements: Boolean,
     ): HouseholdSummary {
         // Credit-card rows whose statement has not closed yet are visible in the list
         // but do not enter the month total (nor the equalization) until the closing date.
@@ -92,7 +138,10 @@ object SettlementCalculator {
         // the payer's debt goes down (+ amount) and the receiver's credit too (- amount).
         val settledAdjustment = mutableMapOf<Long, Long>()
         settlements
-            .filter { it.month == month && !it.isClosingMarker && it.amountCents > 0L }
+            .filter { record ->
+                val inScope = includeAllSettlements || record.month == month
+                inScope && !record.isClosingMarker && record.amountCents > 0L
+            }
             .forEach { record ->
                 settledAdjustment[record.fromMemberId] =
                     (settledAdjustment[record.fromMemberId] ?: 0L) + record.amountCents

@@ -201,61 +201,6 @@ fun ExpenseEditorScreen(
             supportingText = if (isCredit) "El total se reparte en cuotas; no impacta entero este mes." else null,
         )
 
-        DateField(
-            label = "Fecha del gasto",
-            value = Fmt.longDate(form.date),
-            onClick = { showDatePicker = true },
-        )
-
-        SmartCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Gasto recurrente", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        if (form.isRecurring) {
-                            "Se repite en el calendario de pagos con la frecuencia elegida."
-                        } else {
-                            "Activalo o elegí una frecuencia para que aparezca en el calendario."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = form.isRecurring,
-                    onCheckedChange = viewModel::setRecurring,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Frecuencia",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            val recurrence = ExpenseRecurrence.fromMonths(form.recurrenceMonths)
-            ChipRow(
-                options = ExpenseRecurrence.entries,
-                selected = recurrence,
-                label = { it.label },
-                onSelect = { option ->
-                    viewModel.setRecurrenceMonths(option.intervalMonths)
-                    if (!form.isRecurring) viewModel.setRecurring(true)
-                },
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (form.isRecurring) {
-                    "El calendario lo proyecta ${recurrence.shortLabel.lowercase()} " +
-                        "tomando como referencia la fecha de este gasto."
-                } else {
-                    "Al tocar una frecuencia, el gasto se marca como recurrente."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
         val selectedCategory = data.categories.firstOrNull { it.id == form.categoryId }
             ?: data.categories.firstOrNull()
         if (selectedCategory != null) {
@@ -332,7 +277,7 @@ fun ExpenseEditorScreen(
             val methods = if (form.scope == ExpenseScope.OTHER) {
                 listOf(ExpensePaymentMethod.CASH)
             } else {
-                ExpensePaymentMethod.entries
+                ExpensePaymentMethod.entries.filterNot { it == ExpensePaymentMethod.COMMON_FUND }
             }
             ChipRow(
                 options = methods,
@@ -344,7 +289,7 @@ fun ExpenseEditorScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Los gastos de la otra parte se registran en efectivo para no tocar " +
-                        "el fondo común, la tarjeta ni el FCI billetera.",
+                        "la tarjeta ni el FCI billetera.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Amber,
                 )
@@ -411,25 +356,6 @@ fun ExpenseEditorScreen(
             )
         }
 
-        if (form.paymentMethod == ExpensePaymentMethod.COMMON_FUND) {
-            val effectiveFund = data.fundBalanceCents +
-                if (form.originalPaymentMethod == ExpensePaymentMethod.COMMON_FUND) form.originalAmountCents else 0L
-            SmartCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
-                Text("Fondo común", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                KeyValueRow("Saldo disponible", Fmt.ars(effectiveFund))
-                KeyValueRow(
-                    "Saldo después de la compra",
-                    Fmt.ars((effectiveFund - amount).coerceAtLeast(0)),
-                    valueColor = if (amount > effectiveFund) Rose else Emerald,
-                )
-                if (amount > effectiveFund) {
-                    Spacer(Modifier.height(8.dp))
-                    InfoBanner("El fondo no alcanza para este gasto.", color = Rose)
-                }
-            }
-        }
-
         if (form.paymentMethod == ExpensePaymentMethod.WALLET_FCI) {
             val selectedWallet = data.walletHoldings.firstOrNull { it.id == form.walletHoldingId }
                 ?: data.walletHoldings.firstOrNull()
@@ -479,14 +405,83 @@ fun ExpenseEditorScreen(
             }
         }
 
-        OutlinedTextField(
-            value = form.notes,
-            onValueChange = viewModel::setNotes,
-            label = { Text("Notas (opcional)") },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-            shape = MaterialTheme.shapes.medium,
-        )
+        var showMoreOptions by remember(form.id) {
+            mutableStateOf(form.isRecurring || form.notes.isNotBlank())
+        }
+        val recurrence = ExpenseRecurrence.fromMonths(form.recurrenceMonths)
+        SmartCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Fecha, recurrencia y notas",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        buildString {
+                            append(Fmt.longDate(form.date))
+                            if (form.isRecurring) {
+                                append(" · Recurrente (")
+                                append(recurrence.shortLabel)
+                                append(")")
+                            }
+                            if (form.notes.isNotBlank()) {
+                                append(" · Con nota")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { showMoreOptions = !showMoreOptions }) {
+                    Text(if (showMoreOptions) "Ocultar" else "Editar")
+                }
+            }
+            if (showMoreOptions) {
+                Spacer(Modifier.height(10.dp))
+                DateField(
+                    label = "Fecha del gasto",
+                    value = Fmt.longDate(form.date),
+                    onClick = { showDatePicker = true },
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Gasto recurrente", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (form.isRecurring) {
+                                "Se repite en el calendario de pagos con la frecuencia elegida."
+                            } else {
+                                "Activalo para que se proyecte en el calendario de pagos."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = form.isRecurring,
+                        onCheckedChange = viewModel::setRecurring,
+                    )
+                }
+                if (form.isRecurring) {
+                    Spacer(Modifier.height(8.dp))
+                    ChipRow(
+                        options = ExpenseRecurrence.entries,
+                        selected = recurrence,
+                        label = { it.label },
+                        onSelect = { option -> viewModel.setRecurrenceMonths(option.intervalMonths) },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = form.notes,
+                    onValueChange = viewModel::setNotes,
+                    label = { Text("Notas (opcional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    shape = MaterialTheme.shapes.medium,
+                )
+            }
+        }
 
         SmartCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
             Text("Vista previa del impacto", style = MaterialTheme.typography.titleMedium)

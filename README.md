@@ -1,6 +1,6 @@
 # SmartInvest
 
-Aplicación Android nativa para **patrimonio personal + gastos compartidos del hogar**, pensada para Argentina: cartera en pesos y dólares, FCI (uno marcado como billetera para gastos), LECAP/BONCAP, cuotas de tarjeta, fondo común, reparto de sueldo, alertas y widget de pantalla de inicio.
+Aplicación Android nativa para **patrimonio personal + gastos compartidos del hogar**, pensada para Argentina: cartera en pesos y dólares, FCI (uno marcado como billetera para gastos), LECAP/BONCAP, cuotas de tarjeta, reparto de sueldo, alertas y widget de pantalla de inicio.
 
 > **Estado:** código fuente completo y **182 tests unitarios** pasando con JDK 17 y Android SDK 35. Ver [Build y ejecución](#build-y-ejecución).
 
@@ -28,20 +28,22 @@ Aplicación Android nativa para **patrimonio personal + gastos compartidos del h
 - **Pagos de hoy y mañana**: card con los pagos recurrentes, los ítems de la agenda y los **cierres y vencimientos de tarjetas de crédito configuradas** que vencen hoy o mañana, monto total y acceso directo al calendario completo. Si no hay vencimientos, explica cómo marcar un gasto como recurrente.
 - **Resumen ComparaTasas configurable en Inicio**: tarjeta con el top 3 de cada categoría tildada en el formulario de ComparaTasas (cuentas remuneradas, FCI en pesos, plazos fijos, inversiones en USD, cripto, comisiones de brókers, créditos UVA y cobro/remesas) y botón directo **«Qué ver / Ver todo»** (más chip rápido **«ComparaTasas»** en Acciones rápidas).
 - Patrimonio total valuado a MEP, evolución, flujo estimado, cuentas del hogar, dólar y alertas.
-- Acciones rápidas: nuevo gasto, fondo común, repartir sueldo, rescate, analítica, búsqueda/reportes y comparador REM.
+- Acciones rápidas: nuevo gasto, repartir sueldo, rescate, analítica, búsqueda/reportes y comparador REM.
 
 ### Hogar
 
 - Integrantes dinámicos (por defecto **Vos** y **Mamá**), con color e indicador de usuario actual.
 - Categorías editables (supermercado, servicios, expensas, auto, salud, comida, ocio, otros).
-- Gastos en efectivo, transferencia, tarjeta de crédito, **fondo común** o **FCI billetera** (descuenta el saldo del FCI marcado como billetera). El medio predeterminado es el FCI billetera si está configurado; si no, efectivo.
+- Gastos en efectivo, transferencia, tarjeta de crédito o **FCI billetera** (descuenta el saldo del FCI marcado como billetera). El medio predeterminado es el FCI billetera si está configurado; si no, efectivo.
 - **Sugerencias de descripción**: al escribir los primeros caracteres, propone descripciones de gastos anteriores para cargar compras recurrentes con un toque.
 - **Gastos recurrentes**: el interruptor **«Recurrente»** del editor marca el gasto y habilita la **frecuencia** (mensual, bimestral, trimestral, semestral o anual). La cadencia se ancla al mes del primer pago: un gasto bimestral cargado en enero se proyecta en enero, marzo, mayo…, no todos los meses.
 - **Calendario y Agenda de pagos**: grilla mensual con indicador en los días que tienen uno o más pagos; al tocar un día se listan sus pagos recurrentes/agendados. Incluye automáticamente los **cierres (`Cierre <Tarjeta>`) y vencimientos (`Resumen <Tarjeta>`) de todas las tarjetas de crédito activas configuradas** (fusionándolos con cualquier resumen importado por PDF o cambio manual de fecha/monto), además de los gastos marcados como recurrentes y los ítems manuales de la agenda. Los pagos registrados desde Hogar se tildan solos y los demás se pueden tildar a mano (se guarda en `manualPaidMonths` de la agenda). Cuando llega la factura o el resumen, **«Cambiar fecha de pago»** permite mover el vencimiento dentro del mes visible: se guarda como override mensual (`monthDateOverrides[YYYY-MM]`) sin tocar la frecuencia, el monto ni los demás meses.
+- **Exportar a Google Calendar**: botón en el calendario que genera un archivo `.ics` con los próximos 12 meses (pagos recurrentes, agenda y cierres/vencimientos de tarjetas). El archivo declara el calendario `SmartInvest · Gastos` y la categoría `Gastos Hogar`, así se importa separado de la agenda personal.
 - **Cuotas**: una compra en N cuotas impacta cada mes solo por el valor de la cuota, nunca por el total.
 - Tarjetas con **cierre y vencimiento manuales**; la primera cuota se imputa según la fecha de compra y el día de cierre.
-- Fondo común: aportes, extracciones y compras pagadas con el fondo, con saldo en tiempo real.
-- **Liquidación de fin de mes** a partes iguales: muestra cuánto pagó cada uno, el objetivo y quién debe transferirle a quién.
+- **Gastos compartidos, propios y de otra parte**: solo los compartidos entran al reparto entre integrantes; los otros dos se muestran para trazabilidad sin alterar la deuda.
+- **Liquidación acumulada del hogar** a partes iguales: muestra cuánto pagó cada uno en todo el historial, el objetivo y quién debe transferirle a quién. El saldo es un total único que no se reinicia al cambiar de mes; los pagos registrados descuentan la deuda acumulada sin importar en qué mes se cargaron. Se calcula a partir de la misma emisión que la lista de gastos, así que al cambiar el alcance de un gasto (compartido, propio u otra parte) se recalculan juntos el total por parte y la deuda.
+- **Desglose de deuda compartible**: tarjeta con el detalle de aportes acumulados por integrante, transferencia pendiente, gastos compartidos y gastos personales; el listado mensual de gastos se etiqueta con el mes visible. Se puede ver en pantalla o compartir como texto por WhatsApp, correo o cualquier app de mensajería.
 - **Saldado manual del mes**: permite registrar manualmente el pago entre integrantes (con fecha, monto, nota y opción de avanzar al mes siguiente para arrancar de nuevo), o reabrir el mes si hace falta corregir algo.
 - Navegación mensual y edición/eliminación de movimientos.
 - **Importar comprobantes compartidos**: al compartir un PDF o texto desde el banco/billetera, SmartInvest lo recibe, extrae importe, fecha, origen, destino y servicio, y abre una pantalla de revisión editable antes de crear el gasto. Si detecta una **transferencia entre cuentas propias**, lo advierte y no la registra como gasto del hogar salvo confirmación explícita.
@@ -51,7 +53,10 @@ Aplicación Android nativa para **patrimonio personal + gastos compartidos del h
 - **Búsqueda libre** (`expense_search`) sobre todos los gastos: descripción, notas, categoría, integrante, tarjeta y medio de pago. Ignora mayúsculas y acentos, así que «nafta» encuentra «Nafta» y «super» encuentra «Súper» o la categoría «Supermercado».
 - **Filtros combinables** por período (este mes, últimos 3 meses, este año o todo el historial), categoría, medio de pago e integrante, con contador de resultados y total del filtro.
 - Las compras en cuotas aparecen **una fila por cuota** con su mes imputado, y se pueden abrir para editarlas.
-- **Reportes** (`expense_report`) con el mismo criterio de imputación mensual: total, promedio por mes, ticket promedio, gastos directos vs. cuotas, mayor gasto, evolución mensual y desglose por categoría, medio de pago e integrante.
+- **Reportes** (`expense_report`) con el mismo criterio de imputación mensual: total, promedio por mes, mediana mensual, ticket promedio, gastos directos vs. cuotas, mayor gasto, evolución mensual y desglose por categoría, medio de pago e integrante.
+- **Tendencia mensual**: completa con ceros los meses sin gastos entre el primero y el último del período para no distorsionar la serie, y compara el último mes contra el anterior (variación en $ y %, promedio, pico y mes más bajo).
+- **Gastos recurrentes**: detecta automáticamente servicios, suscripciones, alquileres y transferencias habituales aunque hayan cambiado de importe. Agrupa por descripción normalizada sobre **todo el historial** (no solo el período elegido), exige presencia en varios meses y descarta compras en cuotas, comercios visitados varias veces al mes y descripciones genéricas. Muestra el promedio, el rango si el importe varía, la frecuencia (mensual, bimestral, «2 por mes»), el día habitual y el próximo vencimiento estimado. Los gastos marcados manualmente como recurrentes también aparecen, y el total se prorratea en un **compromiso mensual** que se compara con el gasto promedio.
+- **Liquidez semanal**: divide el promedio mensual por 4,33 semanas (52 ÷ 12, no 4, para no inflar el presupuesto un 8%) y muestra cuánto conviene tener disponible para una semana. Separa los **fijos** (compromiso recurrente prorrateado) de los **variables**, agrega la semana típica según la mediana y la semana más alta según el mes pico, y permite elegir el **colchón** (sin colchón, 10% o 20%) para calcular el monto recomendado. Además compara ese recomendado con el **saldo líquido real de tus billeteras y FCI billetera** (convertido a pesos al MEP), muestra cuántas semanas cubre y cuánto falta si no alcanza.
 - **Exportación CSV** con fecha, mes imputado, descripción, categoría, integrante, medio de pago, tarjeta, cuota, total de compra, monto del mes y notas. Usa `;` como separador y coma decimal para abrir directo en Excel o Google Sheets.
 - **Resumen compartible** en texto para WhatsApp o e-mail, generado desde el mismo motor que la pantalla.
 - Accesos directos desde **Inicio → Acciones rápidas** y desde **Hogar**.
@@ -84,14 +89,37 @@ Aplicación Android nativa para **patrimonio personal + gastos compartidos del h
 
 - Se accede desde **Ajustes → Importar datos**.
 - Lee directamente el reporte **`.xlsx`** exportado por SplitHome (sin pasos intermedios ni dependencias externas).
-- Importa la hoja **Gastos** (fecha, descripción, monto, pagador y categoría) y el **saldo inicial** de la hoja **Fondo Comun**.
-- **J = Vos**, **M = Mamá** y **Fondo = gasto pagado por el fondo común**.
+- Importa la hoja **Gastos** (fecha, descripción, monto, pagador y categoría). El **saldo inicial** de la hoja **Fondo Comun** se ignora.
+- **J = Vos**, **M = Mamá** y **Fondo = gasto compartido pagado en efectivo**.
 - Las categorías faltantes se crean automáticamente con emoji y color.
 - Las filas con `(Cuota 1/N)` se convierten en una compra de **N cuotas** por el total (`cuota × N`), imputando la primera cuota al mes de compra.
-- Las compras con fondo generan su movimiento de fondo y quedan fuera del reparto por integrante.
+- Las compras con fondo no generan movimientos de fondo: se importan como gastos **compartidos** para conservar la división entre integrantes.
 - **Vista previa** con totales, conteos y categorías nuevas antes de confirmar, y **reporte** al finalizar.
 - Verificación de duplicados: si ya hay gastos cargados, pide una confirmación explícita.
 - La importación corre en **una sola transacción**: si falla, no se guarda nada.
+
+### Importación de reportes de banco, billetera y bróker
+
+Se accede desde **Ajustes → Importar datos → Reportes de banco, billetera o bróker**. Se pueden elegir **varios archivos a la vez** con el selector múltiple de Android.
+
+- **Formatos y orígenes**:
+  - **Mercado Pago** (`.pdf`): lee `RESUMEN DE CUENTA EN PESOS` y arma la descripción aunque el PDF corte el texto en varias líneas alrededor del renglón numérico. La sección `RESUMEN DE TENENCIAS EN DÓLARES` se ignora.
+  - **Banco Galicia** (`.xlsx`): lee la caja de ahorro en pesos y toma solo los débitos de `PAGO DE SERVICIOS`.
+  - **IEB+** (`.pdf`): cruza `MOVIMIENTOS POR ESPECIE` (cantidad y precio) con `DETALLE DE MOVIMIENTOS` por número de comprobante para obtener el importe en pesos.
+  - **Eco Valores** (`.pdf`): interpreta `SSMF` como suscripción y `LRSM` como rescate, usando la fecha **Operado**.
+- **Gastos**: solo se importan movimientos salientes que sean gastos. Se omiten rendimientos, ingresos, transferencias a cuentas propias y a contactos excluidos (Imelda Del Valle Vega), pagos de tarjeta (incluidos los `PAGO DE SERVICIOS / TARJ ...`), extracciones, compras de dólares, comisiones y suscripciones/rescates de FCI. Los gastos se crean como **propios** (`ExpenseScope.OWN`) para no alterar la división del hogar; después se pueden editar.
+- **Movimientos de activos**: se agregan al historial de movimientos de la tenencia existente, preservando notas, valuaciones y ajustes manuales. Nunca se crean tenencias nuevas: si el símbolo no existe, el movimiento se informa y se omite. Las compras/ventas de lotes ya cerrados no se resucitan (mismo filtro de lote activo que el importador de bróker).
+- **Sin duplicados ni sobreescritura**: los gastos se comparan por fecha + monto + descripción normalizada, con un segundo criterio de coincidencia por palabras significativas; los movimientos, por fecha + sentido + cantidad (o monto con tolerancia del 1% / $1). Todo lo que ya existe se informa como duplicado y no se toca.
+- **Vista previa y reporte**: antes de escribir muestra archivos leídos, gastos nuevos, movimientos nuevos, duplicados, movimientos sin tenencia, categorías nuevas y advertencias. Al confirmar, todo corre en **una transacción** y se refresca el widget.
+- Las categorías faltantes se crean con emoji y color (Supermercado, Servicios, Transporte, Salud, Transferencias, Otros).
+
+### Empezar de cero
+
+- En **Ajustes → Respaldo completo y sincronización de brókers** el botón **«Empezar de cero»** pide confirmación y restaura el punto de partida incluido en la app.
+- Borra gastos, cuotas, activos, movimientos, deudas y liquidaciones, y vuelve a cargar `app/src/main/assets/starting_point.json`.
+- El punto de partida se armó con los resúmenes de **septiembre a noviembre de 2026**: gastos propios, saldos actuales de billeteras y tenencias de IEB+/Eco Valores.
+- Todas las cuotas quedan **pagadas** y la deuda arranca en **cero**; no se cargan movimientos de fondo común ni liquidaciones.
+- Las preferencias de la app (tema, privacidad, agenda de pagos, configuración macro) se conservan.
 
 ### Importación de comprobantes (compartir)
 
@@ -116,7 +144,6 @@ Aplicación Android nativa para **patrimonio personal + gastos compartidos del h
 - **AO27D por debajo de USD 20.000** (umbral configurable).
 - Cartera fuera de la banda de rebalanceo.
 - Vencimiento próximo de tarjetas.
-- Fondo común en negativo.
 - Notificaciones locales, historial de alertas y marcado de leídas.
 - Trabajos periódicos con **WorkManager**: tasas, snapshots, alertas y widget.
 
@@ -138,13 +165,14 @@ Aplicación Android nativa para **patrimonio personal + gastos compartidos del h
 - Porcentajes, fechas, cantidades y precios de mercado siguen visibles para no perder contexto.
 - El detalle de las fórmulas del interés diario se oculta cuando el modo está activo.
 
-### Estética de terminal financiero
+### Estética y apariencia
 
 - Interfaz inspirada en [BondTerminal](https://bondterminal.com/): **IBM Plex Mono** para marca, etiquetas y cifras, e **IBM Plex Sans** para textos largos.
 - Paleta verde-negro: fondo `#030A07`, paneles `#0D1318` / `#111820`, texto `#E6EBF2`, acento verde neón `#00FF6A`, ámbar `#FFB000` y rojo `#FF5C5C`.
 - Tarjetas planas con borde de 1 px, esquinas compactas (2–6 dp), encabezados en mayúsculas con regla ámbar y píldoras rectangulares.
 - Barra superior con wordmark `SMARTINVEST` y barra inferior con etiquetas monoespaciadas; el widget, las notificaciones y el ícono usan la misma paleta.
 - Fuentes IBM Plex empaquetadas en `res/font` bajo licencia SIL OFL (`assets/licenses/IBM_Plex_OFL.txt`).
+- **Ajustes → Apariencia** permite elegir **Sistema / Claro / Oscuro** y el estilo **Terminal** (paleta y tipografía originales) o **Material 3** (esquemas estándar, formas redondeadas, tipografía Material y color dinámico del sistema en Android 12+). Ambas preferencias se guardan en DataStore (`theme_mode`, `theme_style`) y viajan en el respaldo JSON.
 
 ---
 
@@ -171,7 +199,7 @@ Data (Room · DataStore · Retrofit · Jsoup · repositorios)
 - **`data/network`**: DolarAPI y ArgentinaDatos (Retrofit + kotlinx.serialization) y scraper best-effort de Comparatasas (Jsoup).
 - **`data/repository`**: implementaciones, sincronización de tasas, bootstrap y alertas.
 - **`data/worker`** / **`work`**: workers de Hilt + programación periódica.
-- **`ui`**: tema oscuro, componentes reutilizables, pantallas Compose y ViewModels Hilt.
+- **`ui`**: temas claro/oscuro (estilo Terminal o Material 3), componentes reutilizables, pantallas Compose y ViewModels Hilt.
 - **`di`**: módulos Hilt (base de datos, repositorios, red, dispatchers).
 - **`widget`** / **`notification`**: RemoteViews del widget y canal de notificaciones.
 
@@ -184,7 +212,6 @@ Pantallas secundarias (con barra superior y flecha de volver):
 | Ruta | Pantalla |
 | --- | --- |
 | `expense_editor/{month}?expenseId={expenseId}` | Alta y edición de gastos (con reversión/imputación automática de medios de pago) |
-| `fund_editor/{month}` | Movimiento del fondo común |
 | `payment_agenda` | Agenda mensual de pagos de servicios (hereda fecha del pago anterior, alertas y pago directo) |
 | `payment_calendar` | Calendario mensual de pagos recurrentes (grilla con indicadores, detalle por día, cambio de fecha del mes y tildado manual/automático) |
 | `expense_search` | Búsqueda de gastos por texto, período, categoría, medio de pago e integrante |
@@ -199,7 +226,7 @@ Pantallas secundarias (con barra superior y flecha de volver):
 | `salary` | Repartir sueldo |
 | `emergency` | Rescate de emergencia |
 | `alerts` | Alertas |
-| `import` | Importar datos de SplitHome |
+| `import` | Importar datos: SplitHome, reportes de banco/billetera/bróker (varios archivos) y comprobantes |
 | `daily_interest` | Intereses día a día, capitalización y base de cálculo |
 | `instrument_detail/{holdingId}` | Evolución histórica de instrumentos (Rava) y FCI (CAFCI) |
 | `rebalancing` | Asistente macro: carry, semáforo y reparto del próximo ingreso |
@@ -226,7 +253,7 @@ app/src/main/java/com/smartinvest/
 ├── di/                   # AppModule, DatabaseModule, RepositoryModule
 ├── domain/
 │   ├── engine/           # InstallmentEngine, SettlementCalculator, ...
-│   ├── importer/         # SplitHomeParser (hojas Gastos y Fondo Comun)
+│   ├── importer/         # SplitHomeParser + parsers de Mercado Pago, Galicia, IEB y Eco Valores
 │   ├── model/            # Household, Portfolio, Planning, Alerts
 │   ├── repository/       # interfaces
 │   └── usecase/          # flujos compuestos
@@ -238,7 +265,7 @@ app/src/main/java/com/smartinvest/
 │   ├── components/       # tarjetas, inputs, chips, gráficos
 │   ├── dashboard/
 │   ├── household/
-│   ├── importer/         # pantalla + ViewModel de importación
+│   ├── importer/         # SplitHome, reportes multiarchivo y comprobantes
 │   ├── investments/
 │   ├── navigation/       # Routes + NavHost
 │   ├── planning/         # sueldo, emergencia, LiquiditySources
@@ -259,13 +286,23 @@ app/src/test/java/com/smartinvest/
 │   ├── PortfolioValuationTest.kt
 │   ├── DailyInterestEngineTest.kt
 │   ├── ExpenseReportEngineTest.kt
+│   ├── ExpenseRecurringTest.kt
+│   ├── ExpenseWeeklyLiquidityTest.kt
+│   ├── ExpenseTrendTest.kt
+│   ├── LiquiditySourcesTest.kt
 │   ├── PaymentAgendaEngineTest.kt
 │   ├── PortfolioReconciliationEngineTest.kt
 │   ├── MacroRiskTest.kt
 │   └── PlanningTest.kt
 ├── data/importer/ReceiptParserTest.kt
 └── domain/importer/
-    └── SplitHomeParserTest.kt
+    ├── SplitHomeParserTest.kt
+    ├── StatementParsingTest.kt
+    ├── MercadoPagoStatementParserTest.kt
+    ├── GaliciaStatementParserTest.kt
+    ├── IebStatementParserTest.kt
+    ├── EcoValoresStatementParserTest.kt
+    └── StatementDedupeTest.kt
 ```
 
 ---
@@ -290,19 +327,21 @@ app/src/test/java/com/smartinvest/
 
 ### Búsqueda y reportes de gastos
 
-- La búsqueda y los reportes trabajan sobre **una fila por impacto mensual**: los gastos en efectivo, transferencia, fondo común y FCI aparecen una vez en su mes; las compras con tarjeta aparecen una vez por cuota, con el **mes de vencimiento** como mes imputado y el **valor de la cuota** como monto.
+- La búsqueda y los reportes trabajan sobre **una fila por impacto mensual**: los gastos en efectivo, transferencia y FCI aparecen una vez en su mes; las compras con tarjeta aparecen una vez por cuota, con el **mes de vencimiento** como mes imputado y el **valor de la cuota** como monto.
 - `totalCents` conserva el total de la compra y `impactCents` el monto del mes, así el CSV muestra ambos sin inflar los totales.
 - El filtro de texto normaliza mayúsculas y acentos (`Normalizer.Form.NFD`) y busca en descripción, notas, cuota, categoría, integrante, tarjeta y medio de pago.
 - Los promedios usan los meses **con datos** dentro del período, no la cantidad de meses del calendario.
 - El CSV se genera con BOM UTF-8, separador `;`, coma decimal y escape de campos con `;`, comillas o saltos de línea. Respeta el modo privacidad solo en pantalla: el archivo exporta los valores reales.
 - La descarga usa `ActivityResultContracts.CreateDocument("text/csv")`, sin `FileProvider` ni permisos de almacenamiento.
 
-### Liquidación del hogar
+### Liquidación acumulada del hogar
+
+El saldo es **único para todo el historial**: no se reinicia por mes ni por año. Para cada integrante participante se consideran todos los gastos compartidos ya ocurridos y todos los pagos registrados. El mes seleccionado en Hogar solo filtra la lista de gastos y el historial de pagos visible; no cambia el total acumulado.
 
 Sea para cada integrante participante:
 
 ```
-neto = gastos_directos_pagados + aportes_al_fondo − extracciones_del_fondo
+neto = gastos_directos_pagados
 total_neto = Σ neto
 objetivo = reparto exacto de total_neto en partes iguales
 ajuste_saldado = +pagos_registrados (pagador) − pagos_registrados (receptor)
@@ -311,28 +350,30 @@ diferencia_pendiente = neto − objetivo + ajuste_saldado
 
 Reglas:
 
-1. Los gastos pagados con **fondo común** no se imputan a una persona: los cubre el fondo y se muestran aparte.
-2. Las **extracciones** reducen el aporte neto de quien las hizo (uso personal).
-3. El **saldo preexistente** del fondo es una reserva compartida y no altera la igualación del mes.
-4. Los centavos sobrantes del reparto se asignan a los mayores aportantes.
-5. La suma de los objetivos siempre coincide con el total neto, incluso cuando es negativo (división con piso).
-6. Con las diferencias pendientes se generan transferencias **deudor → acreedor** de forma greedy, minimizando la cantidad de operaciones.
-7. Cada **saldado manual** registrado en el mes resta la deuda del pagador y el crédito del receptor. Si el pago cubre todo, la diferencia queda en cero y el mes figura como **Mes saldado**; si es parcial, la app muestra **Saldo pendiente** con el remanente exacto y conserva los pagos ya registrados.
+1. Solo los gastos **compartidos** (`SHARED`) entran al total y al reparto; las compras con tarjeta impactan por la cuota del mes.
+2. Los gastos **propios** (`OWN`) y de **otra parte** (`OTHER`) se muestran para trazabilidad, pero nunca entran al total compartido, al objetivo igualitario ni a las transferencias. Al editar un gasto y cambiar su alcance, el total compartido, el objetivo y la deuda se recalculan en la misma emisión.
+3. Los centavos sobrantes del reparto se asignan a los mayores aportantes.
+4. La suma de los objetivos siempre coincide con el total neto, incluso cuando es negativo (división con piso).
+5. Con las diferencias pendientes se generan transferencias **deudor → acreedor** de forma greedy, minimizando la cantidad de operaciones.
+6. Cada **pago manual** resta la deuda acumulada del pagador y el crédito del receptor, sin importar el mes en que se registró. Si el pago cubre todo, la deuda acumulada queda en cero; si es parcial, la app muestra el remanente exacto y conserva los pagos ya registrados.
+7. Las cuotas futuras y las compras con tarjeta que todavía no cerraron (`pendingClose`) no se suman a la deuda acumulada hasta que impactan.
+
+**Desglose de deuda**
+
+La tarjeta «Desglose de deuda» usa `HouseholdDebtExporter` para generar un texto listo para compartir con la otra parte. Incluye el resumen histórico (gasto compartido, aportes netos acumulados y objetivo), los aportes por integrante con su diferencia pendiente, las transferencias a saldar, los pagos registrados y el listado de gastos compartidos con quién los pagó. El listado de gastos corresponde al mes visible y se etiqueta con ese mes. El mismo contenido se puede revisar en un diálogo desde «Ver detalle».
 
 **Ejemplo**
 
 | Concepto | Vos | Mamá |
 | --- | ---: | ---: |
 | Gastos directos pagados | $50.000 | $10.000 |
-| Aportes al fondo | $20.000 | $0 |
-| Extracciones del fondo | $0 | $5.000 |
-| **Neto** | **$70.000** | **$5.000** |
+| **Neto** | **$50.000** | **$10.000** |
 
-Total neto = $75.000 → objetivo = $37.500 cada uno.
+Total neto = $60.000 → objetivo = $30.000 cada uno.
 
-- Vos: +$32.500 (debe recibir).
-- Mamá: −$32.500 (debe transferir).
-- Resultado: **Mamá → Vos $32.500**.
+- Vos: +$20.000 (debe recibir).
+- Mamá: −$20.000 (debe transferir).
+- Resultado: **Mamá → Vos $20.000**.
 
 ### Valoración de cartera
 
@@ -556,10 +597,10 @@ El simulador toma fuentes por tier y días de liquidación, calcula lo cubierto,
 - **Hoja Gastos**: se detectan encabezados por nombre (tolerante a mayúsculas y acentos) y se leen `Fecha`, `Descripcion`, `Monto`, `Pagado por` y `Categoria`.
 - Fechas: `d/M/yyyy`, `d-M-yyyy`, `yyyy-M-d` o número de serie de Excel.
 - Montos: formato argentino o notación científica; se rechazan importes ≤ 0.
-- **Pagadores**: `J`/`Vos` → usuario actual; `M`/`Mamá` → otro integrante; `Fondo` → `COMMON_FUND`.
+- **Pagadores**: `J`/`Vos` → usuario actual; `M`/`Mamá` → otro integrante; `Fondo` → gasto compartido pagado en efectivo.
 - **Cuotas**: solo `(Cuota 1/N)` genera cronograma. El monto de la fila es **una cuota**, así que el total es `monto × N`. Otras cuotas se importan como gasto único con aviso.
 - Las compras en cuotas usan una tarjeta sintética **SplitHome (importada)** (cierre 31, vencimiento 10) para imputar la primera cuota.
-- **Fondo común**: el saldo inicial se registra como aporte **sin integrante** (`memberId = null`): no altera el reparto del mes pero el saldo coincide con el reporte. Cada compra con fondo genera su movimiento `EXPENSE` asociado.
+- **Fondo común**: el saldo inicial del reporte **no se importa**. Las filas pagadas con fondo se convierten en gastos compartidos en efectivo para conservar el reparto entre integrantes, sin crear movimientos de fondo.
 - Las filas incompletas se omiten y se informan; si el archivo no tiene gastos válidos o le faltan columnas obligatorias, la importación se cancela.
 - Tope de archivo: **10 MB** en la UI y **20 MB por entrada** del ZIP.
 - Todo se inserta dentro de `db.withTransaction`: **todo o nada**.
@@ -572,9 +613,7 @@ El simulador toma fuentes por tier y días de liquidación, calcula lo cubierto,
 | Total registrado | $5.026.652,82 |
 | Vos (J) | $2.742.451,29 |
 | Mamá (M) | $887.365,52 |
-| Fondo | $1.396.836,01 |
-| Saldo inicial del fondo | $1.778.466,21 |
-| Saldo final del fondo | $381.630,20 |
+| Fondo (se importa como compartido) | $1.396.836,01 |
 
 ### Alertas
 
@@ -585,7 +624,6 @@ El simulador toma fuentes por tier y días de liquidación, calcula lo cubierto,
 | AO27D | suma AO27D < `ao27dThresholdUsdCents` (USD 20.000) | CRITICAL |
 | Rebalanceo | cartera fuera de la banda objetivo ± tolerancia | WARNING |
 | Tarjeta | vencimiento en 0–5 días | WARNING si ≤ 2 días, si no INFO |
-| Fondo común | saldo negativo | CRITICAL |
 
 - Cada alerta tiene `dedupeKey` para no repetirse (por ejemplo, semanal para AO27D y rebalanceo).
 - Se eliminan alertas de más de 90 días.
@@ -615,8 +653,8 @@ Room, versión 7 (con migraciones no destructivas `MIGRATION_1_2` a `MIGRATION_6
 | `credit_cards` | tarjetas, cierre y vencimiento |
 | `expenses` | compras y gastos (incluye el rescate del FCI billetera y su delta para reponer al eliminar; `isRecurring` y `recurrenceMonths` definen la frecuencia del calendario) |
 | `installments` | cronograma de cuotas por mes |
-| `fund_movements` | aportes, extracciones y compras del fondo |
-| `settlements` | cierres/pagos manuales de liquidación mensual del hogar |
+| `fund_movements` | legado: sin altas desde la app; se conserva por compatibilidad |
+| `settlements` | pagos manuales que descuentan la deuda acumulada del hogar |
 | `wallets` | cuentas heredadas de versiones anteriores (`linkedHoldingId`) |
 | `holdings` | LECAP, BONCAP, bonos, FCI, CEDEAR, etc. (con `marketKey`, `source`, `quantity`, `quoteUnit`, `isWallet`, `settlementDays`) |
 | `holding_movements` | histórico de ingresos y egresos por activo (`holdingId`, `type`, `amountCents`, `currency`, `dateEpochDay`, `note`) |
@@ -690,7 +728,7 @@ Muestra patrimonio total ARS/USD, interés diario, MEP, cuotas del mes y estado 
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 | Java / JVM target | 17 |
 
-Características: tema oscuro, edge-to-edge, `allowBackup=false`, sin tráfico cleartext.
+Características: temas claro/oscuro y estilo Terminal o Material 3 (con color dinámico en Android 12+), edge-to-edge, `allowBackup=false`, sin tráfico cleartext.
 
 ---
 
@@ -749,7 +787,8 @@ Tests unitarios JVM (sin emulador):
 | `MoneyParserTest` | parseo de importes en formato argentino |
 | `QuantityParserTest` | parseo y formato de cantidades (cuotapartes/nominales) en formato argentino, sin notación científica y con ida y vuelta exacta |
 | `InstallmentEngineTest` | reparto de cuotas y ciclo de tarjeta |
-| `SettlementCalculatorTest` | liquidación, aportes, extracciones, transferencias y saldado manual total/parcial (saldo pendiente) |
+| `SettlementCalculatorTest` | liquidación mensual y acumulada, aportes, extracciones, transferencias y pagos totales/parciales (saldo pendiente) |
+| `HouseholdDebtExporterTest` | texto compartible del desglose de deuda acumulada, transferencias, gastos compartidos y gastos personales |
 | `PortfolioValuationTest` | valoración ARS/USD, CEDEAR (`SPY`) y bonos (`AO27`/`AO27D`) en exposición USD, MEP, topes, interés, variación diaria de un bono USD y tenencias sin cantidad |
 | `PortfolioReconciliationEngineTest` | parseo de listas de saldos (14/11/2026 y 16/11/2026), totales nativos ARS/USD, reconciliación de la planilla 16/11 a MEP 1.500, cantidades del preset 16/11 que reproducen los saldos al cierre, exposición 60/40 con bonos y SPY, precios implícitos, diferencias contra cotización y bloqueo manual |
 | `DailyInterestEngineTest` | desglose diario por TNA/tope, variación real de cotizaciones (con y sin cantidad), conciliación, TNA tomada del FCI vinculado y capitalización diaria en billeteras y FCI sin cotización fresca |
@@ -761,8 +800,18 @@ Tests unitarios JVM (sin emulador):
 | `RemXlsxParserTest` | medianas mensuales de IPC, FX y TAMAR del XLSX del BCRA, fecha de publicación derivada del título y conversión de fechas seriales |
 | `PlanningTest` | sueldo, rebalanceo y rescate de emergencia |
 | `XlsxReaderTest` | lectura de `.xlsx`: shared strings, inline strings, números y celdas salteadas |
-| `SplitHomeParserTest` | hojas Gastos/Fondo, pagadores, cuotas, fechas y totales |
+| `SplitHomeParserTest` | hojas Gastos/Fondo (compatibilidad), pagadores, cuotas, fechas y totales |
 | `ExpenseReportEngineTest` | búsqueda por texto/categoría/medio/integrante, totales y promedios, agrupaciones, top de gastos y exportación CSV con escape |
+| `ExpenseTrendTest` | tendencia mensual con meses faltantes completados en cero, comparación último mes vs. anterior y variación porcentual |
+| `ExpenseRecurringTest` | detección de servicios y transferencias mensuales, pagos divididos en dos por mes, prorrateo bimestral, exclusión de cuotas, comercios frecuentes y descripciones genéricas, gastos marcados manualmente y mediana mensual |
+| `ExpenseWeeklyLiquidityTest` | prorrateo mensual a 4,33 semanas, separación fijos/variables, colchón de 0/10/20%, redondeo del monto recomendado, cobertura con billeteras y caso sin datos |
+| `LiquiditySourcesTest` | selección de billeteras y FCI disponibles para la liquidez inmediata, conversión de dólares al MEP y exclusión de cuentas inactivas, bróker y letras |
+| `StatementParsingTest` | importes AR/US y negativos, cantidades, fechas, detección de titular (incluidas variantes `Nu±ez`, `NU#EZ`, `NUÐEZ`), reparación de acentos y categorización sin falsos positivos (`Claudia` ≠ `Día`) |
+| `MercadoPagoStatementParserTest` | descripciones cortadas en varias líneas, transferencias salientes, QR/tienda, y omisión de rendimientos, transferencias propias/recibidas y sección USD |
+| `GaliciaStatementParserTest` | encabezado después del preámbulo, débito negativo, `PAGO DE SERVICIOS`, y omisión de transferencias, tarjetas, extracciones y FIMA |
+| `IebStatementParserTest` | cruce de comprobantes entre `MOVIMIENTOS POR ESPECIE` y `DETALLE DE MOVIMIENTOS`, y descarte de lotes ya vendidos |
+| `EcoValoresStatementParserTest` | `SSMF` positivo por cantidad suscripta y `LRSM` negativo por importe, con fecha Operado y cantidad/precio |
+| `StatementDedupeTest` | claves de gasto/movimiento, coincidencia por descripción y tolerancia por cantidad o monto |
 | `FormattersTest` | enmascarado de montos en modo privacidad (ARS/USD/compactos/firmados) y restauración al desactivarlo |
 | `FundStabilityEngineTest` | retorno, volatilidad anualizada, máxima caída, peor/mejor día y ratio de días positivos; recorte por ventana y por rango de fechas con extremos abiertos; score y tiers; ranking por estabilidad/rentabilidad/caída/volatilidad; umbral mínimo de estabilidad; filtros; evaluación del catálogo por horizonte (7d/30d/12m), clases sin datos a 90 días y ranking completo por rentabilidad; comparación contra Adcap Balanceado III y simulación con la serie real; simulación por rango y superposición de dos series normalizadas a 100 con fechas comunes |
 | `EcoValoresFundsTest` | lista de Clases A de Eco Valores: match exacto, nombres con acentos/guiones/mayúsculas, alias de Adcap, exclusión de Clases B/C y de las clases A sin publicación, y unicidad de la lista publicada |

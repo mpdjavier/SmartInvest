@@ -431,7 +431,6 @@ fun ReceiptImportScreen(
                         options = listOf(
                             ExpensePaymentMethod.WALLET_FCI,
                             ExpensePaymentMethod.CASH,
-                            ExpensePaymentMethod.COMMON_FUND,
                         ),
                         selected = form.paymentMethod,
                         label = { it.shortLabel },

@@ -63,6 +63,56 @@ object PortfolioValuationEngine {
         return rate to estimated
     }
 
+    /**
+     * Projects a remunerated-account principal forward with daily compounding.
+     *
+     * [principalCents] is the balance loaded on [anchorDate] and [tnaPercent] the
+     * annual nominal rate. No database writes are needed: the projected balance is
+     * derived on every read, so the account grows every day and re-anchors only
+     * when the user updates the principal.
+     */
+    fun compoundedValueCents(
+        principalCents: Long,
+        tnaPercent: Double,
+        anchorDate: LocalDate?,
+        asOf: LocalDate,
+        capCents: Long = 0L,
+    ): Long {
+        if (principalCents <= 0L || tnaPercent <= 0.0 || anchorDate == null) return principalCents
+        val days = ChronoUnit.DAYS.between(anchorDate, asOf).coerceAtLeast(0L)
+        if (days == 0L) return principalCents
+        val dailyRate = tnaPercent / 100.0 / 365.0
+        if (capCents <= 0L) {
+            val factor = (1.0 + dailyRate).pow(days.toDouble())
+            return (principalCents * factor).roundToLong()
+        }
+        if (principalCents >= capCents) {
+            val interest = (capCents * dailyRate * days.toDouble()).roundToLong()
+            return principalCents + interest
+        }
+        var current = principalCents.toDouble()
+        val cap = capCents.toDouble()
+        for (d in 0 until days.toInt().coerceAtMost(3650)) {
+            val base = min(current, cap)
+            current += base * dailyRate
+        }
+        return current.roundToLong()
+    }
+
+    /** Projected value of a remunerated holding on [asOf]. */
+    fun autoCompoundedValueCents(holding: Holding, asOf: LocalDate): Long {
+        if (!holding.autoCompoundDaily || holding.marketKey.isNotBlank()) return holding.currentValueCents
+        val tna = holding.tnaPercent ?: 0.0
+        val cap = PortfolioReconciliationEngine.remuneratedCapCents(holding)
+        return compoundedValueCents(
+            principalCents = holding.currentValueCents,
+            tnaPercent = tna,
+            anchorDate = PortfolioReconciliationEngine.manualValuationDate(holding) ?: asOf,
+            asOf = asOf,
+            capCents = cap,
+        )
+    }
+
     fun calculate(
         wallets: List<Wallet>,
         holdings: List<Holding>,
@@ -89,9 +139,15 @@ object PortfolioValuationEngine {
             val series = quotesFor(holding, quotes).filter { !it.date.isAfter(today) }
             val latestQuote = series.lastOrNull()?.takeIf {
                 ChronoUnit.DAYS.between(it.date, effectiveToday) <= 45L &&
-                    (manualDate == null || !it.date.isBefore(manualDate.minusDays(7)))
+                    (manualDate == null || it.date.isAfter(manualDate))
             }
-            if (holding.quantity > 0.0 && latestQuote != null && latestQuote.price > 0.0) {
+            if (
+                !holding.isWallet &&
+                holding.assetType != AssetType.FCI &&
+                holding.quantity > 0.0 &&
+                latestQuote != null &&
+                latestQuote.price > 0.0
+            ) {
                 val expectedCents = holding.valueCentsFor(latestQuote.price)
                 if (isCorruptedValuation(holding.currentValueCents, expectedCents)) {
                     holding.copy(currentValueCents = expectedCents)
@@ -103,8 +159,9 @@ object PortfolioValuationEngine {
             }
         }
 
+        val currentMonth = YearMonth.from(effectiveToday)
         val breakdown = DailyInterestEngine.build(
-            month = YearMonth.from(effectiveToday),
+            month = currentMonth,
             wallets = wallets,
             holdings = sanitizedHoldings,
             fxRates = fxRates,
@@ -118,6 +175,38 @@ object PortfolioValuationEngine {
             ?.groupBy { it.sourceId }
             ?.mapValues { (_, items) -> items.sumOf { it.dailyArsCents } }
             .orEmpty()
+
+        // Monthly interest uses the average across the historical days the user has
+        // (up to the last 3 months / trailing 30+ days with data), not just the 1-2
+        // elapsed days of the current calendar month.
+        val historicalMonths = listOf(
+            currentMonth.minusMonths(2),
+            currentMonth.minusMonths(1),
+        ).filter { m -> quotes.any { YearMonth.from(it.date) == m } }
+        val averageDailyForMonthly = if (historicalMonths.isNotEmpty()) {
+            val historicalDays = historicalMonths.flatMap { m ->
+                DailyInterestEngine.build(
+                    month = m,
+                    wallets = wallets,
+                    holdings = sanitizedHoldings,
+                    fxRates = fxRates,
+                    quotes = quotes,
+                    fallbackMepRate = fallbackMepRate,
+                    today = effectiveToday,
+                ).days
+            } + breakdown.days
+            val trailingDays = historicalDays
+                .distinctBy { it.date }
+                .sortedBy { it.date }
+                .takeLast(30)
+            if (trailingDays.isEmpty()) {
+                breakdown.averageDailyArsCents
+            } else {
+                (trailingDays.sumOf { it.totalArsCents }.toDouble() / trailingDays.size).roundToLong()
+            }
+        } else {
+            breakdown.averageDailyArsCents
+        }
 
         val walletValuations = activeWallets.map { wallet ->
             val effectiveTna = wallet.effectiveTnaPercent(sanitizedHoldings)
@@ -159,6 +248,8 @@ object PortfolioValuationEngine {
             }
             val effectiveNativeCents = when {
                 finishValuation != null -> finishValuation.valueNativeCents
+                holding.autoCompoundDaily && holding.marketKey.isBlank() ->
+                    autoCompoundedValueCents(holding, effectiveToday)
                 holding.quantity > 0.0 &&
                     latestQuote != null &&
                     latestQuote.price > 0.0 &&
@@ -198,7 +289,7 @@ object PortfolioValuationEngine {
         val holdingDailyInterest = holdingValuations.sumOf { it.dailyInterestCents }
         val dailyInterest = latestDay?.totalArsCents
             ?: (walletValuations.sumOf { it.dailyInterestCents } + holdingDailyInterest)
-        val monthlyInterest = InterestCalculator.monthlyProjectionCents(breakdown.averageDailyArsCents)
+        val monthlyInterest = InterestCalculator.monthlyProjectionCents(averageDailyForMonthly)
 
         // Wallet FCIs (the Mercado Pago style daily-expense account) are transactional
         // accounts, not investments: their cost follows the available balance so they

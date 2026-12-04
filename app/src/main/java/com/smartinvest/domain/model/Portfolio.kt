@@ -112,6 +112,12 @@ data class Holding(
     val settlementDays: Int = 1,
     /** Cash-flow structure for [AssetType.SOVEREIGN_BOND] holdings. */
     val bondProfile: SovereignBondProfile? = null,
+    /**
+     * Remunerated account: the stored [currentValueCents] is the principal loaded on
+     * the manual-valuation date, and the app projects it forward every day with
+     * `(1 + TNA / 365) ^ days`. Nothing is written to the database daily.
+     */
+    val autoCompoundDaily: Boolean = false,
 ) {
     val isTracked: Boolean get() = marketKey.isNotBlank()
 

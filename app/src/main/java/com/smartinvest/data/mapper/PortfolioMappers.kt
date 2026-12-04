@@ -73,6 +73,7 @@ fun HoldingEntity.toDomain(): Holding = Holding(
     isWallet = isWallet,
     settlementDays = settlementDays,
     bondProfile = com.smartinvest.domain.model.SovereignBondProfile.decode(bondProfileJson),
+    autoCompoundDaily = autoCompoundDaily,
 )
 
 fun Holding.toEntity(): HoldingEntity = HoldingEntity(
@@ -93,6 +94,7 @@ fun Holding.toEntity(): HoldingEntity = HoldingEntity(
     isWallet = isWallet,
     settlementDays = settlementDays,
     bondProfileJson = bondProfile?.let(com.smartinvest.domain.model.SovereignBondProfile::encode).orEmpty(),
+    autoCompoundDaily = autoCompoundDaily,
 )
 
 fun HoldingMovementEntity.toDomain(): HoldingMovement = HoldingMovement(

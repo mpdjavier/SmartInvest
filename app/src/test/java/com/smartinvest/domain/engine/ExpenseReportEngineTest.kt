@@ -108,6 +108,7 @@ class ExpenseReportEngineTest {
         assertEquals(3, report.count)
         assertEquals(2, report.monthsConsidered)
         assertEquals(90_000_00L, report.averagePerMonthCents)
+        assertEquals(90_000_00L, report.medianMonthCents)
         assertEquals(60_000_00L, report.averageTicketCents)
         assertEquals(130_000_00L, report.directCents)
         assertEquals(50_000_00L, report.installmentCents)
@@ -179,6 +180,35 @@ class ExpenseReportEngineTest {
         assertTrue(text.contains("POR CATEGORÍA"))
         assertTrue(text.contains("Supermercado"))
         assertTrue(text.endsWith("Generado con SmartInvest"))
+    }
+
+    @Test
+    fun `summary includes weekly coverage when wallets are available`() {
+        val report = ExpenseReportEngine.build(
+            records = listOf(
+                record(
+                    id = 1,
+                    description = "Súper",
+                    categoryId = 10,
+                    memberId = 1,
+                    method = ExpensePaymentMethod.CASH,
+                    month = YearMonth.of(2026, 11),
+                    impactCents = 100_000_00L,
+                ),
+            ),
+            categories = categories.associateBy { it.id },
+            members = members.associateBy { it.id },
+        )
+        val coverage = ExpenseReportEngine.weeklyCoverage(
+            availableCents = report.weekly.recommendedCents * 2,
+            weeklyCents = report.weekly.recommendedCents,
+        )
+
+        val text = ExpenseReportExporter.summary(report, "Este mes", coverage)
+
+        assertTrue(text.contains("LIQUIDEZ SEMANAL"))
+        assertTrue(text.contains("Disponible en billeteras"))
+        assertTrue(text.contains("Semanas cubiertas: 2,0"))
     }
 
     @Test

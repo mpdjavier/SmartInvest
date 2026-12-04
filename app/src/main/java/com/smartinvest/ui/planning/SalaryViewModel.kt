@@ -3,6 +3,7 @@ package com.smartinvest.ui.planning
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.smartinvest.core.money.MoneyParser
+import com.smartinvest.domain.engine.LiquiditySources
 import com.smartinvest.domain.engine.SalaryAllocationPlanner
 import com.smartinvest.domain.model.AppSettings
 import com.smartinvest.domain.model.CarryRiskAssessment

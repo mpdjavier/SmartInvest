@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.smartinvest.domain.model.AppSettings
+import com.smartinvest.domain.model.ThemeMode
+import com.smartinvest.domain.model.ThemeStyle
 import com.smartinvest.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +59,8 @@ class SettingsRepositoryImpl @Inject constructor(
         val carryExcludedPatterns = stringPreferencesKey("carry_excluded_patterns")
         val lastSync = stringPreferencesKey("last_sync_at")
         val hideAmounts = booleanPreferencesKey("hide_amounts")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val themeStyle = stringPreferencesKey("theme_style")
         val paymentAgenda = stringPreferencesKey("payment_agenda_json")
         val fundWatchlist = stringPreferencesKey("fund_watchlist_json")
         val remConfig = stringPreferencesKey("rem_config_json")
@@ -100,6 +104,8 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[Keys.carryExcludedPatterns] = settings.carryExcludedPatterns
             prefs[Keys.notifications] = settings.notificationsEnabled
             prefs[Keys.hideAmounts] = settings.hideAmounts
+            prefs[Keys.themeMode] = settings.themeMode.name
+            prefs[Keys.themeStyle] = settings.themeStyle.name
             prefs[Keys.paymentAgenda] = settings.paymentAgendaJson
             prefs[Keys.fundWatchlist] = settings.fundWatchlistJson
             prefs[Keys.remConfig] = settings.remConfigJson
@@ -158,6 +164,12 @@ class SettingsRepositoryImpl @Inject constructor(
         carryExcludedPatterns = this[Keys.carryExcludedPatterns] ?: "Mercado Pago, viaje",
         notificationsEnabled = this[Keys.notifications] ?: true,
         hideAmounts = this[Keys.hideAmounts] ?: false,
+        themeMode = this[Keys.themeMode]
+            ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: ThemeMode.SYSTEM,
+        themeStyle = this[Keys.themeStyle]
+            ?.let { runCatching { ThemeStyle.valueOf(it) }.getOrNull() }
+            ?: ThemeStyle.TERMINAL,
         paymentAgendaJson = this[Keys.paymentAgenda] ?: "",
         fundWatchlistJson = this[Keys.fundWatchlist] ?: "",
         remConfigJson = this[Keys.remConfig] ?: "",

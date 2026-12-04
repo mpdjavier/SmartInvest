@@ -66,6 +66,37 @@ import com.smartinvest.ui.util.Fmt
 import com.smartinvest.ui.util.colorFromHex
 import java.time.YearMonth
 
+private enum class ExpenseHistoryTab(val label: String) {
+    SEARCH("Buscar y filtrar"),
+    REPORT("Estadísticas y CSV"),
+}
+
+@Composable
+fun ExpenseHistoryHubScreen(
+    onEditExpense: (YearMonth, Long) -> Unit,
+    initialTab: Int = 0,
+) {
+    var tab by remember(initialTab) {
+        mutableStateOf(
+            if (initialTab == 1) ExpenseHistoryTab.REPORT else ExpenseHistoryTab.SEARCH,
+        )
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            ChipRow(
+                options = ExpenseHistoryTab.entries,
+                selected = tab,
+                label = { it.label },
+                onSelect = { tab = it },
+            )
+        }
+        when (tab) {
+            ExpenseHistoryTab.SEARCH -> ExpenseSearchScreen(onEditExpense = onEditExpense)
+            ExpenseHistoryTab.REPORT -> ExpenseReportScreen(onEditExpense = onEditExpense)
+        }
+    }
+}
+
 /**
  * Search every expense by text, category, payment method, member and period.
  * Installments are listed with their due month, matching the report totals.

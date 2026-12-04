@@ -1,5 +1,8 @@
 package com.smartinvest.ui.household
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EditCalendar
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
@@ -31,6 +35,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,6 +63,7 @@ import com.smartinvest.core.time.DateUtils
 import com.smartinvest.data.local.dao.ExpenseDao
 import com.smartinvest.domain.engine.HistoricalExpenseRecord
 import com.smartinvest.domain.engine.PaymentAgendaEngine
+import com.smartinvest.domain.engine.PaymentCalendarExporter
 import com.smartinvest.domain.engine.PaymentAgendaMonthSummary
 import com.smartinvest.domain.engine.PaymentAgendaRow
 import com.smartinvest.domain.engine.PaymentAgendaStatus
@@ -107,6 +114,13 @@ data class PaymentCalendarUiState(
     val message: String? = null,
 )
 
+/** iCalendar payload ready to be written to the file chosen by the user. */
+data class PaymentCalendarExport(
+    val fileName: String,
+    val content: String,
+    val eventCount: Int,
+)
+
 private data class CalendarSources(
     val expenses: List<HistoricalExpenseRecord>,
     val categories: List<HouseholdCategory> = emptyList(),
@@ -132,6 +146,9 @@ class PaymentCalendarViewModel @Inject constructor(
     private var latestCategories: List<HouseholdCategory> = emptyList()
     private var latestMembers: List<HouseholdMember> = emptyList()
     private var latestWallets: List<Holding> = emptyList()
+
+    @Volatile
+    private var latestSources: CalendarSources? = null
 
     private val baseSourcesFlow = combine(
         expenseDao.observeAll(),
@@ -177,6 +194,7 @@ class PaymentCalendarViewModel @Inject constructor(
         latestCategories = sources.categories
         latestMembers = sources.members
         latestWallets = sources.walletHoldings
+        latestSources = sources
         val today = DateUtils.today()
         val templates = PaymentAgendaEngine.decodeTemplates(sources.agendaJson)
         val summary = PaymentAgendaEngine.buildForMonth(
@@ -227,6 +245,47 @@ class PaymentCalendarViewModel @Inject constructor(
 
     fun clearMessage() {
         message.value = null
+    }
+
+    /**
+     * Builds the iCalendar file for the visible month plus the next [monthsAhead]
+     * months. It uses the same recurring-only agenda as the screen, so card
+     * closings, card due dates and manual agenda items are included.
+     */
+    fun buildExport(monthsAhead: Int = 12): PaymentCalendarExport? {
+        val sources = latestSources ?: return null
+        val start = month.value
+        val templates = PaymentAgendaEngine.decodeTemplates(sources.agendaJson)
+        val rows = (0 until monthsAhead).flatMap { offset ->
+            PaymentAgendaEngine.buildForMonth(
+                month = start.plusMonths(offset.toLong()),
+                today = DateUtils.today(),
+                expenses = sources.expenses,
+                serviceCategoryIds = emptySet(),
+                templates = templates,
+                recurringOnly = true,
+                creditCards = sources.creditCards,
+            ).rows
+        }.distinctBy { it.key to it.scheduledDate }
+
+        return PaymentCalendarExport(
+            fileName = "SmartInvest-Gastos-$start.ics",
+            content = PaymentCalendarExporter.buildIcs(rows),
+            eventCount = rows.size,
+        )
+    }
+
+    fun calendarExported(count: Int, fileName: String) {
+        message.value = if (count == 0) {
+            "El archivo $fileName no tiene pagos recurrentes para el período."
+        } else {
+            "Se exportaron $count pago(s) a $fileName. Al importarlo en Google Calendar, " +
+                "creá o elegí el calendario «SmartInvest · Gastos» para distinguirlo."
+        }
+    }
+
+    fun calendarExportError(detail: String?) {
+        message.value = "No se pudo exportar el calendario: ${detail ?: "error desconocido"}"
     }
 
     /**
@@ -405,8 +464,35 @@ fun PaymentCalendarScreen(
     val rows = summary?.rows.orEmpty()
     val rowsByDate = rows.groupBy { it.scheduledDate }
     val today = DateUtils.today()
+    val context = LocalContext.current
     var reschedulingRow by remember { mutableStateOf<PaymentAgendaRow?>(null) }
     var showDatePickerForPay by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<PaymentCalendarExport?>(null) }
+
+    val icsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/calendar"),
+    ) { uri ->
+        val export = pendingExport ?: viewModel.buildExport()
+        pendingExport = null
+        if (uri == null || export == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(export.content.toByteArray(Charsets.UTF_8))
+            } ?: error("No se pudo abrir el archivo elegido")
+        }.onSuccess {
+            viewModel.calendarExported(export.eventCount, export.fileName)
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "text/calendar")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                )
+            }
+        }.onFailure { error ->
+            viewModel.calendarExportError(error.message)
+        }
+    }
 
     if (showDatePickerForPay && state.payDraft != null) {
         val draft = state.payDraft!!
@@ -519,6 +605,45 @@ fun PaymentCalendarScreen(
                 onPrevious = viewModel::previousMonth,
                 onNext = viewModel::nextMonth,
             )
+        }
+
+        item {
+            Column {
+                OutlinedButton(
+                    onClick = {
+                        val export = viewModel.buildExport()
+                        when {
+                            export == null -> viewModel.calendarExportError(
+                                "No se pudieron leer los pagos del calendario.",
+                            )
+                            export.eventCount == 0 -> viewModel.calendarExported(
+                                count = 0,
+                                fileName = export.fileName,
+                            )
+                            else -> {
+                                pendingExport = export
+                                icsLauncher.launch(export.fileName)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        Icons.Rounded.FileDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Exportar a Google Calendar")
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Genera un archivo .ics con los próximos 12 meses. Al importarlo, " +
+                        "usá el calendario «SmartInvest · Gastos» para verlo separado de tu agenda personal.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         if (state.month != YearMonth.from(today)) {

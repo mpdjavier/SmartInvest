@@ -50,6 +50,7 @@ data class HoldingForm(
     val costText: String = "",
     val deltaAmountText: String = "",
     val tnaText: String = "",
+    val remuneratedCapText: String = "",
     val maturity: LocalDate? = null,
     val notes: String = "",
     val marketKey: String = "",
@@ -57,6 +58,12 @@ data class HoldingForm(
     val quoteUnit: QuoteUnit = QuoteUnit.PER_UNIT,
     val isWallet: Boolean = false,
     val settlementDays: Int = 1,
+    /** Remunerated account: project the principal forward every day with the TNA. */
+    val autoCompoundDaily: Boolean = false,
+    /** Date the principal was loaded / accrual starts. */
+    val anchorDate: LocalDate? = null,
+    /** Value loaded from the database, used to detect an explicit principal update. */
+    val originalValueCents: Long = 0,
     // Sovereign bond structure (only used when assetType == SOVEREIGN_BOND).
     val couponRateText: String = "",
     val bondFrequency: CouponFrequency = CouponFrequency.SEMIANNUAL,
@@ -195,6 +202,56 @@ class HoldingEditorViewModel @Inject constructor(
     fun setCost(value: String) = form.update { it.copy(costText = value, error = null) }
     fun setDeltaAmount(value: String) = form.update { it.copy(deltaAmountText = value, error = null) }
     fun setTna(value: String) = form.update { it.copy(tnaText = value, error = null) }
+    fun setRemuneratedCap(value: String) = form.update { it.copy(remuneratedCapText = value, error = null) }
+
+    fun setAutoCompoundDaily(value: Boolean) = form.update {
+        it.copy(
+            autoCompoundDaily = value,
+            anchorDate = when {
+                !value -> it.anchorDate
+                it.anchorDate != null -> it.anchorDate
+                else -> DateUtils.today()
+            },
+            error = null,
+        )
+    }
+
+    fun setAnchorDate(value: LocalDate?) = form.update {
+        it.copy(anchorDate = value, error = null)
+    }
+
+    /** Balance projected to today with the current principal, TNA and anchor date. */
+    fun projectedValueCents(today: LocalDate = DateUtils.today()): Long {
+        val current = form.value
+        val principal = MoneyParser.parseToCents(current.valueText) ?: 0L
+        val tna = current.tnaText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+        val cap = MoneyParser.parseToCents(current.remuneratedCapText) ?: 0L
+        return PortfolioValuationEngine.compoundedValueCents(
+            principalCents = principal,
+            tnaPercent = tna,
+            anchorDate = current.anchorDate,
+            asOf = today,
+            capCents = cap,
+        )
+    }
+
+    /**
+     * Moves the accrued interest into the principal: the projected balance becomes the
+     * new capital and the accrual re-anchors to today, so nothing is counted twice.
+     */
+    fun capitalizeAccrued() {
+        val projected = projectedValueCents()
+        if (projected <= 0L) return
+        form.update {
+            it.copy(
+                valueText = centsInput(projected),
+                originalValueCents = projected,
+                anchorDate = DateUtils.today(),
+                manualValuationLocked = true,
+                error = null,
+            )
+        }
+    }
 
     fun applyFundsDelta(add: Boolean) {
         val current = form.value
@@ -389,6 +446,12 @@ class HoldingEditorViewModel @Inject constructor(
                 settlementDays = preset.settlementDays,
                 maturity = preset.maturityDate ?: it.maturity,
                 isWallet = preset.symbol.equals("MP-ARS", ignoreCase = true),
+                autoCompoundDaily = preset.autoCompoundDaily,
+                anchorDate = if (preset.autoCompoundDaily) {
+                    it.anchorDate ?: DateUtils.today()
+                } else {
+                    null
+                },
                 couponRateText = "",
                 bondFrequency = CouponFrequency.SEMIANNUAL,
                 bondAmortization = BondAmortizationKind.BULLET,
@@ -430,10 +493,26 @@ class HoldingEditorViewModel @Inject constructor(
         }
         val tna = current.tnaText.trim().replace(',', '.').toDoubleOrNull()
 
-        val finalNotes = PortfolioReconciliationEngine.withManualValuationLock(
+        // A remunerated account re-anchors only when the user explicitly changes the
+        // principal (or creates the holding). Editing the TNA keeps the accrued interest.
+        val anchorDate = when {
+            current.id == 0L -> current.anchorDate ?: DateUtils.today()
+            value != current.originalValueCents -> DateUtils.today()
+            else -> current.anchorDate ?: DateUtils.today()
+        }
+        val capCents = if (current.remuneratedCapText.isBlank()) {
+            0L
+        } else {
+            MoneyParser.parseToCents(current.remuneratedCapText) ?: 0L
+        }
+        val notesWithLock = PortfolioReconciliationEngine.withManualValuationLock(
             notes = current.notes.trim(),
             locked = current.manualValuationLocked && value > 0L,
-            date = DateUtils.today(),
+            date = anchorDate,
+        )
+        val finalNotes = PortfolioReconciliationEngine.withRemuneratedCap(
+            notes = notesWithLock,
+            capCents = capCents,
         )
 
         val isWallet = current.isWallet && current.assetType == AssetType.FCI
@@ -441,6 +520,25 @@ class HoldingEditorViewModel @Inject constructor(
             buildBondProfile(current)
         } else {
             null
+        }
+        val effectiveQuantity = if (
+            current.id > 0L &&
+            value > 0L &&
+            value != current.originalValueCents &&
+            quantity > 0.0 &&
+            (current.isWallet || current.assetType == AssetType.FCI)
+        ) {
+            val price = current.latestQuotePrice ?: 0.0
+            if (price > 0.0) {
+                val factor = if (current.quoteUnit == QuoteUnit.PER_100_NOMINAL) 0.01 else 1.0
+                (value / 100.0) / (price * factor)
+            } else if (current.originalValueCents > 0L) {
+                quantity * (value.toDouble() / current.originalValueCents.toDouble())
+            } else {
+                quantity
+            }
+        } else {
+            quantity
         }
         val holding = Holding(
             id = current.id,
@@ -455,11 +553,12 @@ class HoldingEditorViewModel @Inject constructor(
             notes = finalNotes,
             marketKey = normalizedKey,
             source = MarketKeyParser.sourceFor(normalizedKey),
-            quantity = quantity,
+            quantity = effectiveQuantity,
             quoteUnit = current.quoteUnit,
             isWallet = isWallet,
             settlementDays = if (current.assetType == AssetType.FCI) current.settlementDays else 1,
             bondProfile = bondProfile,
+            autoCompoundDaily = current.autoCompoundDaily,
         )
 
         form.update { it.copy(isSaving = true, error = null) }
@@ -503,6 +602,10 @@ class HoldingEditorViewModel @Inject constructor(
             holding.currentValueCents > 0L,
         costText = if (holding.costCents > 0) centsInput(holding.costCents) else "",
         tnaText = holding.tnaPercent?.takeIf { it > 0.0 }?.toString()?.replace('.', ',') ?: "",
+        remuneratedCapText = PortfolioReconciliationEngine.remuneratedCapCents(holding)
+            .takeIf { it > 0L }
+            ?.let(::centsInput)
+            .orEmpty(),
         maturity = holding.maturityDate,
         notes = holding.notes,
         marketKey = holding.marketKey,
@@ -510,6 +613,9 @@ class HoldingEditorViewModel @Inject constructor(
         quoteUnit = holding.quoteUnit,
         isWallet = holding.isWallet,
         settlementDays = holding.settlementDays,
+        autoCompoundDaily = holding.autoCompoundDaily,
+        anchorDate = PortfolioReconciliationEngine.manualValuationDate(holding),
+        originalValueCents = holding.currentValueCents,
         couponRateText = holding.bondProfile?.couponRatePercent
             ?.takeIf { it > 0.0 }
             ?.let { it.toString().replace('.', ',') }

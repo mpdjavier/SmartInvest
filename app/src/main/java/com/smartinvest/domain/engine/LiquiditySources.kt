@@ -1,4 +1,4 @@
-package com.smartinvest.ui.planning
+package com.smartinvest.domain.engine
 
 import com.smartinvest.domain.model.AssetType
 import com.smartinvest.domain.model.CurrencyCode
@@ -10,8 +10,9 @@ import com.smartinvest.domain.model.WalletType
 import kotlin.math.roundToLong
 
 /**
- * Builds the ordered liquidity ladder used by the emergency redemption simulator.
- * FCI T+0 first, then wallets, then letters, then hard currency.
+ * Builds the ordered liquidity ladder used by the emergency redemption simulator
+ * and by the weekly expense coverage. FCI T+0 first, then wallets, then letters,
+ * then hard currency.
  */
 object LiquiditySources {
 
@@ -86,10 +87,13 @@ object LiquiditySources {
         wallets.mapNotNull { fromWallet(it, mepRate) } +
             holdings.mapNotNull { fromHolding(it, mepRate) }
 
-    fun liquidForEmergency(sources: List<LiquiditySource>): Long =
+    /** Money available today (or within one business day) without selling investments. */
+    fun emergencySources(sources: List<LiquiditySource>): List<LiquiditySource> =
         sources.filter {
             (it.tier == LiquidityTier.FCI_T0 || it.tier == LiquidityTier.WALLET) &&
                 it.settlementDays <= 1
         }
-            .sumOf { it.availableCents }
+
+    fun liquidForEmergency(sources: List<LiquiditySource>): Long =
+        emergencySources(sources).sumOf { it.availableCents }
 }

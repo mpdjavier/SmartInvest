@@ -2,6 +2,19 @@ package com.smartinvest.domain.model
 
 import java.time.YearMonth
 
+/** Light / dark / follow-system preference for the whole app. */
+enum class ThemeMode(val label: String) {
+    SYSTEM("Sistema"),
+    LIGHT("Claro"),
+    DARK("Oscuro"),
+}
+
+/** Visual language: the compact terminal look or a standard Material 3 look. */
+enum class ThemeStyle(val label: String) {
+    TERMINAL("Terminal"),
+    MATERIAL3("Material 3"),
+}
+
 data class AppSettings(
     /** Share of the peso sleeve that goes to the carry FCI (Adcap Balanceado III, T+1). */
     val salaryFciPercent: Int = 45,
@@ -60,6 +73,10 @@ data class AppSettings(
     val notificationsEnabled: Boolean = true,
     /** Privacy mode: monetary amounts are shown as asterisks on every screen. */
     val hideAmounts: Boolean = false,
+    /** Light / dark / follow-system preference. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Terminal look (compact) or standard Material 3 look. */
+    val themeStyle: ThemeStyle = ThemeStyle.TERMINAL,
     /** Serialized JSON list of user-configured/modified payment agenda items. */
     val paymentAgendaJson: String = "",
     /** Serialized JSON list of FCI class names followed in the stability evaluator. */

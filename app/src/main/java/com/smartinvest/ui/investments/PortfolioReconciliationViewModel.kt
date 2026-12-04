@@ -237,10 +237,22 @@ class PortfolioReconciliationViewModel @Inject constructor(
                             locked = draft.manualLocked,
                             date = today,
                         )
+                        val newQty = when {
+                            cents == item.manualNativeCents -> item.holding.quantity
+                            item.latestMarketPrice != null && item.latestMarketPrice > 0.0 && item.holding.quantity > 0.0 -> {
+                                val factor = if (item.holding.quoteUnit == com.smartinvest.domain.model.QuoteUnit.PER_100_NOMINAL) 0.01 else 1.0
+                                (cents / 100.0) / (item.latestMarketPrice * factor)
+                            }
+                            item.manualNativeCents > 0L && item.holding.quantity > 0.0 ->
+                                item.holding.quantity * (cents.toDouble() / item.manualNativeCents.toDouble())
+                            else -> item.holding.quantity
+                        }
                         investments.upsertHolding(
                             item.holding.copy(
                                 currentValueCents = cents,
+                                costCents = if (item.holding.isWallet) cents else item.holding.costCents,
                                 currency = draft.currency,
+                                quantity = newQty,
                                 notes = updatedNotes,
                             ),
                         )

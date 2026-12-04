@@ -7,6 +7,7 @@ import com.smartinvest.domain.model.ExpenseRecord
 import com.smartinvest.domain.model.ExpenseReport
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
+import com.smartinvest.domain.model.WeeklyCoverage
 import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -86,6 +87,7 @@ object ExpenseReportExporter {
     fun summary(
         report: ExpenseReport,
         periodLabel: String,
+        coverage: WeeklyCoverage? = null,
     ): String = buildString {
         appendLine("SMARTINVEST · REPORTE DE GASTOS")
         appendLine("Período: $periodLabel")
@@ -93,7 +95,43 @@ object ExpenseReportExporter {
         appendLine("Total: ${MoneyFormatter.ars(report.totalCents)}")
         appendLine("Movimientos: ${report.count} (${report.monthsConsidered} meses)")
         appendLine("Promedio por mes: ${MoneyFormatter.ars(report.averagePerMonthCents)}")
+        appendLine("Mediana por mes: ${MoneyFormatter.ars(report.medianMonthCents)}")
         appendLine("Ticket promedio: ${MoneyFormatter.ars(report.averageTicketCents)}")
+        if (report.weekly.hasData) {
+            val weekly = report.weekly
+            appendLine()
+            appendLine("LIQUIDEZ SEMANAL")
+            appendLine("Promedio por semana: ${MoneyFormatter.ars(weekly.averageCents)}")
+            val bufferLabel = if (weekly.bufferPercent <= 0.0) {
+                "sin colchón"
+            } else {
+                "+${weekly.bufferPercent.toInt()}% de colchón"
+            }
+            appendLine(
+                "Recomendado por semana: ${MoneyFormatter.ars(weekly.recommendedCents)} " +
+                    "($bufferLabel)",
+            )
+            appendLine("Fijos por semana: ${MoneyFormatter.ars(weekly.fixedCents)}")
+            appendLine("Variables por semana: ${MoneyFormatter.ars(weekly.variableCents)}")
+            appendLine("Semana típica: ${MoneyFormatter.ars(weekly.medianCents)}")
+            appendLine("Semana más alta: ${MoneyFormatter.ars(weekly.peakCents)}")
+            if (coverage != null) {
+                appendLine(
+                    "Disponible en billeteras: " +
+                        MoneyFormatter.ars(coverage.availableCents),
+                )
+                appendLine(
+                    "Semanas cubiertas: ${weeksLabel(coverage.weeksCovered)} " +
+                        "de liquidez recomendada",
+                )
+                if (!coverage.isCovered && coverage.shortfallCents > 0L) {
+                    appendLine(
+                        "Faltante para esta semana: " +
+                            MoneyFormatter.ars(coverage.shortfallCents),
+                    )
+                }
+            }
+        }
         appendLine("Compartido: ${MoneyFormatter.ars(report.sharedCents)}")
         if (report.ownCents > 0L) {
             appendLine("Propios: ${MoneyFormatter.ars(report.ownCents)}")
@@ -138,6 +176,20 @@ object ExpenseReportExporter {
                 appendLine("· ${DateUtils.monthLabel(bucket.month)}: ${MoneyFormatter.ars(bucket.totalCents)}")
             }
         }
+        if (report.recurring.isNotEmpty()) {
+            appendLine()
+            appendLine("GASTOS RECURRENTES (HISTORIAL)")
+            report.recurring.take(10).forEach { item ->
+                appendLine(
+                    "· ${item.description}: ${MoneyFormatter.ars(item.averageCents)} " +
+                        "${item.frequencyLabel.lowercase()} (${item.coverageLabel})",
+                )
+            }
+            appendLine(
+                "Compromiso mensual estimado: " +
+                    MoneyFormatter.ars(report.recurringMonthlyCents),
+            )
+        }
         append("Generado con SmartInvest")
     }
 
@@ -146,6 +198,9 @@ object ExpenseReportExporter {
 
     private fun percent(value: Double): String =
         String.format(locale, "%.1f%%", value)
+
+    private fun weeksLabel(weeks: Double): String =
+        String.format(locale, "%.1f", weeks)
 
     /** Quotes fields containing the separator, quotes or line breaks. */
     private fun escape(value: String): String {

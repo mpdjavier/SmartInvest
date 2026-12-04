@@ -155,7 +155,19 @@ class HoldingDetailViewModel @Inject constructor(
         investments.observeAllQuotes(),
         dollarSeries,
     ) { holdings, movements, fxRates, allQuotes, dollar ->
-        val holding = holdings.firstOrNull { it.id == holdingId }
+        val rawHolding = holdings.firstOrNull { it.id == holdingId }
+        val holding = rawHolding?.let { h ->
+            if (h.autoCompoundDaily && h.marketKey.isBlank()) {
+                h.copy(
+                    currentValueCents = com.smartinvest.domain.engine.PortfolioValuationEngine.autoCompoundedValueCents(
+                        holding = h,
+                        asOf = DateUtils.today(),
+                    ),
+                )
+            } else {
+                h
+            }
+        }
         val seriesFx = dollar.points.lastOrNull()?.sell?.takeIf { it > 0.0 }
         val liveFx = fxRates
             .firstOrNull { it.house.equals("oficial", ignoreCase = true) }
@@ -400,11 +412,17 @@ fun HoldingDetailScreen(
                         String.format(java.util.Locale.forLanguageTag("es-AR"), "%.2f", holding.quantity),
                     )
                 }
+                holding.tnaPercent?.takeIf { it > 0.0 }?.let { tna ->
+                    val capCents = PortfolioReconciliationEngine.remuneratedCapCents(holding)
+                    val capSuffix = if (capCents > 0L) " · tope ${money(capCents)}" else ""
+                    KeyValueRow("TNA remunerada", "${Fmt.percent(tna, 2)}$capSuffix", valueColor = Emerald)
+                }
                 holding.maturityDate?.let { maturity ->
                     KeyValueRow("Vencimiento", Fmt.longDate(maturity), valueColor = Amber)
                 }
                 val cleanHumanNotes = PortfolioReconciliationEngine
                     .withManualValuationLock(holding.notes, locked = false)
+                    .let { PortfolioReconciliationEngine.withRemuneratedCap(it, 0L) }
                     .lineSequence()
                     .filter { line -> BrokerMovementImporter.parseMovementNotes(line).isEmpty() }
                     .joinToString("\n")
@@ -479,13 +497,14 @@ fun HoldingDetailScreen(
                         accent = Rose,
                         modifier = Modifier.weight(1f),
                     )
-                    StatTile(
-                        label = "Neto",
-                        value = signedMoney(state.netCents),
-                        accent = if (state.netCents >= 0) Emerald else Rose,
-                        modifier = Modifier.weight(1f),
-                    )
                 }
+                Spacer(Modifier.height(8.dp))
+                KeyValueRow(
+                    "Neto invertido",
+                    signedMoney(state.netCents),
+                    valueColor = if (state.netCents >= 0) Emerald else Rose,
+                    strong = true,
+                )
             }
         }
 
@@ -761,68 +780,74 @@ private fun DollarComparisonCard(
             style = MaterialTheme.typography.bodySmall,
             color = accent,
         )
-        ThinDivider()
-        KeyValueRow(
-            label = "Capital neto aportado",
-            value = money(comparison.netInvestedCents),
-        )
-        KeyValueRow(
-            label = "Monto promedio por movimiento (${comparison.movements.size})",
-            value = money(comparison.averageMovementAmountCents),
-        )
-        KeyValueRow(
-            label = "Rendimiento total ponderado (USD vs. ARS)",
-            value = "$dollarPctText vs. $assetPctText",
-            valueColor = accent,
-            strong = true,
-        )
-        if (comparison.movements.size > 1) {
+        var showTechnicalDetail by remember { mutableStateOf(false) }
+        TextButton(onClick = { showTechnicalDetail = !showTechnicalDetail }) {
+            Text(if (showTechnicalDetail) "Ocultar desglose técnico" else "Ver desglose técnico y promedios")
+        }
+        if (showTechnicalDetail) {
+            ThinDivider()
             KeyValueRow(
-                label = "Promedio simple de % parciales",
-                value = "Dólar ${Fmt.signedPercent(comparison.averagePartialDollarPercent, 2)} · " +
-                    "Pesos ${Fmt.signedPercent(comparison.averagePartialAssetPercent, 2)}",
-                valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                label = "Capital neto aportado",
+                value = money(comparison.netInvestedCents),
+            )
+            KeyValueRow(
+                label = "Monto promedio por movimiento (${comparison.movements.size})",
+                value = money(comparison.averageMovementAmountCents),
+            )
+            KeyValueRow(
+                label = "Rendimiento total ponderado (USD vs. ARS)",
+                value = "$dollarPctText vs. $assetPctText",
+                valueColor = accent,
+                strong = true,
+            )
+            if (comparison.movements.size > 1) {
+                KeyValueRow(
+                    label = "Promedio simple de % parciales",
+                    value = "Dólar ${Fmt.signedPercent(comparison.averagePartialDollarPercent, 2)} · " +
+                        "Pesos ${Fmt.signedPercent(comparison.averagePartialAssetPercent, 2)}",
+                    valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ThinDivider()
+            KeyValueRow(
+                label = "Valor actual del activo",
+                value = "${money(comparison.actualValueCents)} (${signedMoney(comparison.assetGainCents)})",
+            )
+            KeyValueRow(
+                label = "Dólares oficiales netos",
+                value = Fmt.usd(dollars),
+                valueColor = Sky,
+            )
+            KeyValueRow(
+                label = "Esos dólares valen hoy",
+                value = "${money(comparison.dollarValueTodayCents)} (${signedMoney(comparison.dollarGainCents)})",
+                valueColor = Sky,
+            )
+            KeyValueRow(
+                label = "Diferencia (activo − dólar oficial)",
+                value = "${signedMoney(comparison.differenceCents)} (${Fmt.signedPercent(comparison.differencePercent, 2)})",
+                valueColor = accent,
+                strong = true,
+            )
+            ThinDivider()
+            KeyValueRow(
+                label = "Dólar oficial hoy",
+                value = formatFx(comparison.currentFx),
+            )
+            KeyValueRow(
+                label = "Dólar al primer movimiento (${Fmt.shortDate(comparison.movements.first().date)})",
+                value = "${formatFx(comparison.firstFx)} (${Fmt.signedPercent(comparison.fxGrowthPercent, 2)})",
+                valueColor = if (comparison.fxGrowthPercent >= 0.0) Emerald else Rose,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Cada movimiento muestra cuánto hubieses ganado con dólar oficial desde su fecha " +
+                    "y cuánto rindió en pesos dentro del activo. El total promedia montos y pondera " +
+                    "los porcentajes parciales sobre el capital neto invertido.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        ThinDivider()
-        KeyValueRow(
-            label = "Valor actual del activo",
-            value = "${money(comparison.actualValueCents)} (${signedMoney(comparison.assetGainCents)})",
-        )
-        KeyValueRow(
-            label = "Dólares oficiales netos",
-            value = Fmt.usd(dollars),
-            valueColor = Sky,
-        )
-        KeyValueRow(
-            label = "Esos dólares valen hoy",
-            value = "${money(comparison.dollarValueTodayCents)} (${signedMoney(comparison.dollarGainCents)})",
-            valueColor = Sky,
-        )
-        KeyValueRow(
-            label = "Diferencia (activo − dólar oficial)",
-            value = "${signedMoney(comparison.differenceCents)} (${Fmt.signedPercent(comparison.differencePercent, 2)})",
-            valueColor = accent,
-            strong = true,
-        )
-        ThinDivider()
-        KeyValueRow(
-            label = "Dólar oficial hoy",
-            value = formatFx(comparison.currentFx),
-        )
-        KeyValueRow(
-            label = "Dólar al primer movimiento (${Fmt.shortDate(comparison.movements.first().date)})",
-            value = "${formatFx(comparison.firstFx)} (${Fmt.signedPercent(comparison.fxGrowthPercent, 2)})",
-            valueColor = if (comparison.fxGrowthPercent >= 0.0) Emerald else Rose,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Cada movimiento muestra cuánto hubieses ganado con dólar oficial desde su fecha " +
-                "y cuánto rindió en pesos dentro del activo. El total promedia montos y pondera " +
-                "los porcentajes parciales sobre el capital neto invertido.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

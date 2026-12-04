@@ -6,7 +6,6 @@ import com.smartinvest.data.local.dao.AlertDao
 import com.smartinvest.data.local.dao.CategoryDao
 import com.smartinvest.data.local.dao.CreditCardDao
 import com.smartinvest.data.local.dao.ExpenseDao
-import com.smartinvest.data.local.dao.FundMovementDao
 import com.smartinvest.data.local.dao.FxRateDao
 import com.smartinvest.data.local.dao.HoldingDao
 import com.smartinvest.data.local.dao.RateHistoryDao
@@ -46,7 +45,6 @@ class AlertsRepositoryImpl @Inject constructor(
     private val fxRateDao: FxRateDao,
     private val rateHistoryDao: RateHistoryDao,
     private val cardDao: CreditCardDao,
-    private val fundDao: FundMovementDao,
     private val expenseDao: ExpenseDao,
     private val categoryDao: CategoryDao,
     private val settingsRepository: SettingsRepository,
@@ -233,21 +231,7 @@ class AlertsRepositoryImpl @Inject constructor(
             }
         }
 
-        // 6. Negative common fund
-        val fundBalance = fundDao.currentBalance()
-        if (fundBalance < 0) {
-            createAlert(
-                NewAlert(
-                    type = AlertType.FUND_LOW,
-                    severity = AlertSeverity.CRITICAL,
-                    title = "Fondo común en negativo",
-                    message = "El fondo quedó en ${MoneyFormatter.ars(fundBalance)}. Reponelo o revisá los movimientos.",
-                    dedupeKey = "fund_negative:${YearMonth.from(today)}",
-                ),
-            )?.let(created::add)
-        }
-
-        // 7. Scheduled service payments (Agenda de pagos)
+        // 6. Scheduled service payments (Agenda de pagos)
         val categories = categoryDao.getAll()
         val serviceCategoryIds = categories
             .filter { it.name.contains("servicio", ignoreCase = true) }

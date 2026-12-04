@@ -203,6 +203,17 @@ class InvestmentRepositoryImpl @Inject constructor(
                 if (latest != null && latest.price > 0.0) {
                     adjusted = adjusted.copy(currentValueCents = adjusted.valueCentsFor(latest.price))
                 }
+            } else if (
+                adjusted.currentValueCents > 0L &&
+                normalizedKey.isNotBlank() &&
+                (adjusted.isWallet || adjusted.assetType == AssetType.FCI || PortfolioReconciliationEngine.isManualValuationLocked(adjusted))
+            ) {
+                val latest = instrumentQuoteDao.latestForMarket(normalizedKey)
+                if (latest != null && latest.price > 0.0 && (adjusted.isWallet || adjusted.assetType == AssetType.FCI)) {
+                    val factor = if (adjusted.quoteUnit == QuoteUnit.PER_100_NOMINAL) 0.01 else 1.0
+                    val impliedQty = (adjusted.currentValueCents / 100.0) / (latest.price * factor)
+                    adjusted = adjusted.copy(quantity = impliedQty)
+                }
             }
             if (adjusted.isWallet) {
                 adjusted = adjusted.copy(costCents = adjusted.currentValueCents)
@@ -245,10 +256,19 @@ class InvestmentRepositoryImpl @Inject constructor(
                 note = note.trim(),
                 quantityDelta = qtyDelta,
             )
-            val updatedNotes = if (holding.notes.isBlank()) {
+            val rawUpdatedNotes = if (holding.notes.isBlank()) {
                 noteLine
             } else {
                 "${holding.notes.trim()}\n$noteLine"
+            }
+            val updatedNotes = if (PortfolioReconciliationEngine.isManualValuationLocked(holding)) {
+                PortfolioReconciliationEngine.withManualValuationLock(
+                    notes = rawUpdatedNotes,
+                    locked = true,
+                    date = DateUtils.today(),
+                )
+            } else {
+                rawUpdatedNotes
             }
 
             val now = System.currentTimeMillis()
@@ -398,10 +418,12 @@ class InvestmentRepositoryImpl @Inject constructor(
                 val isLocked = PortfolioReconciliationEngine.isManualValuationLocked(holding)
                 val manualDate = PortfolioReconciliationEngine.manualValuationDate(holding)
                 val isLockedForDate = isLocked && (manualDate == null || !result.latestDate.isAfter(manualDate))
-                val isRecentEnoughToHeal = manualDate == null || !result.latestDate.isBefore(manualDate.minusDays(7))
+                val canHealCorrupted = !holding.isWallet &&
+                    holding.assetType != AssetType.FCI &&
+                    (manualDate == null || result.latestDate.isAfter(manualDate))
                 if (holding.quantity > 0.0 && result.latestPrice > 0.0) {
                     val newValue = holding.valueCentsFor(result.latestPrice)
-                    val isCorrupted = isRecentEnoughToHeal && PortfolioValuationEngine.isCorruptedValuation(
+                    val isCorrupted = canHealCorrupted && PortfolioValuationEngine.isCorruptedValuation(
                         holding.currentValueCents,
                         newValue,
                     )
@@ -801,8 +823,12 @@ class InvestmentRepositoryImpl @Inject constructor(
             val validLatest = latest?.takeIf {
                 it.price > 0.0 && java.time.temporal.ChronoUnit.DAYS.between(it.date, today) <= 45L
             } ?: return@forEach
+            val manualDate = PortfolioReconciliationEngine.manualValuationDate(holding)
+            val canHealCorrupted = !holding.isWallet &&
+                holding.assetType != AssetType.FCI &&
+                (manualDate == null || validLatest.date.isAfter(manualDate))
             val expectedValue = holding.valueCentsFor(validLatest.price)
-            if (PortfolioValuationEngine.isCorruptedValuation(holding.currentValueCents, expectedValue)) {
+            if (canHealCorrupted && PortfolioValuationEngine.isCorruptedValuation(holding.currentValueCents, expectedValue)) {
                 holdingDao.updateValuation(holding.id, expectedValue, holding.name)
             }
         }

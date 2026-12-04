@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +52,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smartinvest.domain.model.CreditCard
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
+import com.smartinvest.domain.model.ThemeMode
+import com.smartinvest.domain.model.ThemeStyle
 import com.smartinvest.ui.components.ChipRow
 import com.smartinvest.ui.components.InfoBanner
 import com.smartinvest.ui.components.SectionHeader
@@ -73,6 +76,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingImport by remember { mutableStateOf<String?>(null) }
+    var pendingReset by remember { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -125,6 +129,53 @@ fun SettingsScreen(
                     InfoBanner(message, color = Sky)
                     TextButton(onClick = viewModel::clearMessage) { Text("Cerrar") }
                 }
+            }
+        }
+
+        // Appearance
+        item {
+            val settings = state.settings
+            SmartCard {
+                SectionHeader(
+                    title = "Apariencia",
+                    subtitle = "Modo de color y estilo visual",
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Modo de color",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ChipRow(
+                    options = ThemeMode.values().toList(),
+                    selected = settings.themeMode,
+                    label = { it.label },
+                    onSelect = { value -> viewModel.updateSettings { it.copy(themeMode = value) } },
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Estilo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ChipRow(
+                    options = ThemeStyle.values().toList(),
+                    selected = settings.themeStyle,
+                    label = { it.label },
+                    onSelect = { value -> viewModel.updateSettings { it.copy(themeStyle = value) } },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (settings.themeStyle == ThemeStyle.MATERIAL3) {
+                        "Material 3: formas redondeadas, tipografía estándar y color dinámico " +
+                            "del sistema en Android 12 o superior."
+                    } else {
+                        "Terminal: la estética compacta original, con tipografía monoespaciada " +
+                            "y acentos neón."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -636,7 +687,17 @@ fun SettingsScreen(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Importar gastos desde SplitHome (.xlsx)")
+                    Text("Importar reportes (MP, Galicia, IEB+, Eco) y SplitHome")
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { pendingReset = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("Empezar de cero")
                 }
             }
         }
@@ -825,6 +886,34 @@ fun SettingsScreen(
             },
             confirmButton = { TextButton(onClick = viewModel::saveCardDraft) { Text("Guardar") } },
             dismissButton = { TextButton(onClick = viewModel::dismissCardDraft) { Text("Cancelar") } },
+        )
+    }
+
+    if (pendingReset) {
+        AlertDialog(
+            onDismissRequest = { pendingReset = false },
+            title = { Text("Empezar de cero") },
+            text = {
+                Text(
+                    "Se borran todos los datos actuales y se restauran los gastos, saldos y " +
+                        "tenencias de los resúmenes de septiembre a noviembre de 2026. " +
+                        "La deuda queda en cero y no se cargan movimientos de fondo. " +
+                        "Esta acción no se puede deshacer.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingReset = false
+                        viewModel.resetToStartingPoint()
+                    },
+                ) {
+                    Text("Empezar de cero")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingReset = false }) { Text("Cancelar") }
+            },
         )
     }
 

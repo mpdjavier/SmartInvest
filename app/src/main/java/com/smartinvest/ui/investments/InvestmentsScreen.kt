@@ -34,6 +34,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +57,7 @@ import com.smartinvest.domain.model.isHoldToMaturityBond
 import com.smartinvest.domain.model.isSovereignUsdBond
 import com.smartinvest.domain.usecase.PortfolioOverview
 import com.smartinvest.ui.components.EmptyState
+import com.smartinvest.ui.components.ChipRow
 import com.smartinvest.ui.components.HeroAmountText
 import com.smartinvest.ui.components.InfoBanner
 import com.smartinvest.ui.components.LinearBar
@@ -70,6 +74,12 @@ import com.smartinvest.ui.theme.Rose
 import com.smartinvest.ui.theme.Sky
 import com.smartinvest.ui.theme.Violet
 import com.smartinvest.ui.util.Fmt
+
+private enum class PortfolioSectionTab(val label: String) {
+    ASSETS("Mis activos"),
+    PERFORMANCE("Rendimiento"),
+    TOOLS("Macro y tasas"),
+}
 
 @Composable
 fun InvestmentsScreen(
@@ -92,6 +102,7 @@ fun InvestmentsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val overview = state.overview
+    var selectedTab by remember { mutableStateOf(PortfolioSectionTab.ASSETS) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -103,9 +114,16 @@ fun InvestmentsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Cartera", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Activos, FCI, letras y cobertura en dólares",
+                        "Activos, rendimiento y herramientas macro",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onOpenReconciliation) {
+                    Icon(
+                        Icons.Rounded.Edit,
+                        contentDescription = "Ajustar saldos",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = viewModel::refreshMarket, enabled = !state.isWorking) {
@@ -171,261 +189,333 @@ fun InvestmentsScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = viewModel::syncRates,
-                    enabled = !state.isWorking,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Sincronizar TNA", maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(
-                    onClick = onOpenComparaTasas,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                ) {
-                    Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("ComparaTasas", maxLines = 1, softWrap = false)
-                }
-            }
-        }
-
-        item {
-            OutlinedButton(
-                onClick = onOpenReconciliation,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-            ) {
-                Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Ajuste manual y control de saldos", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
-        item {
-            OutlinedButton(
-                onClick = onOpenDollarSeasonality,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "Estacionalidad del dólar · comprar o vender",
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        item {
-            OutlinedButton(
-                onClick = onOpenFundEvaluator,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-            ) {
-                Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Evaluador FCI", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(
-                    onClick = onOpenDailyInterest,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                ) {
-                    Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Interés diario", maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(
-                    onClick = { onOpenInstrumentDetail(0L) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ShowChart, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Evolución / FCI", maxLines = 1, softWrap = false)
-                }
-            }
-        }
-
-        item { RebalanceCard(overview, onOpenRebalancing) }
-
-        val valuations = overview?.valuation?.holdings.orEmpty()
-        val mepRate = overview?.valuation?.mepRate ?: 1_000.0
-        val walletHoldings = state.holdings.filter { it.isWallet }
-        val investableHoldings = state.holdings.filterNot { it.isWallet }
-        val bondHoldings = investableHoldings.filter { it.isSovereignUsdBond() }
-        val otherHoldings = investableHoldings.filterNot { it.isSovereignUsdBond() }
-
-        if (walletHoldings.isNotEmpty()) {
-            item {
-                SectionHeader(
-                    title = "Billetera / FCI T+0",
-                    subtitle = "Cuenta transaccional de liquidez diaria (excluida de costo/ganancia y carry)",
-                )
-            }
-            items(walletHoldings.size) { index ->
-                val rawHolding = walletHoldings[index]
-                val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
-                val holding = valuation?.holding ?: rawHolding
-                HoldingRow(
-                    holding = holding,
-                    valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
-                    mepRate = mepRate,
-                    dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
-                    onOpenDetail = { onOpenHoldingDetail(holding.id) },
-                    onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
-                    onEdit = { onEditHolding(holding.id) },
-                )
-            }
-        }
-
-        if (bondHoldings.isNotEmpty()) {
-            item {
-                SectionHeader(
-                    title = "Bonos soberanos USD",
-                    subtitle = "Flujos, TIR, paridad y calendario de cobros en dólares",
-                    actionLabel = "Estacionalidad dólar",
-                    onAction = onOpenDollarSeasonality,
-                )
-            }
-            item {
-                SovereignBondsSummaryCard(
-                    bondHoldings = bondHoldings,
-                    mepRate = mepRate,
-                )
-            }
-            items(bondHoldings.size) { index ->
-                val rawHolding = bondHoldings[index]
-                val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
-                val holding = valuation?.holding ?: rawHolding
-                HoldingRow(
-                    holding = holding,
-                    valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
-                    mepRate = mepRate,
-                    dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
-                    onOpenDetail = { onOpenBondDetail(holding.id) },
-                    onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
-                    onEdit = { onEditHolding(holding.id) },
-                )
-            }
-        }
-
-        item {
-            SectionHeader(
-                title = "Letras y activos",
-                subtitle = "LECAP, BONCAP, bonos, FCI y MEP",
-                actionLabel = "Agregar",
-                onAction = onAddHolding,
+            ChipRow(
+                options = PortfolioSectionTab.entries,
+                selected = selectedTab,
+                label = { it.label },
+                onSelect = { selectedTab = it },
             )
         }
 
-        if (otherHoldings.isEmpty()) {
-            item {
-                EmptyState(
-                    icon = Icons.AutoMirrored.Rounded.ShowChart,
-                    title = "Sin activos cargados",
-                    message = "Cargá LECAP/BONCAP, bonos, CEDEARs o dólares MEP con su valuación y vencimiento.",
-                )
-            }
-        } else {
-            items(otherHoldings.size) { index ->
-                val rawHolding = otherHoldings[index]
-                val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
-                val holding = valuation?.holding ?: rawHolding
-                HoldingRow(
-                    holding = holding,
-                    valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
-                    mepRate = mepRate,
-                    dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
-                    onOpenDetail = { onOpenHoldingDetail(holding.id) },
-                    onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
-                    onEdit = { onEditHolding(holding.id) },
-                )
-            }
-        }
+        when (selectedTab) {
+            PortfolioSectionTab.ASSETS -> {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = onAddHolding,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Agregar activo", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenReconciliation,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Ajustar saldos", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
 
-        item {
-            ThinDivider()
-        }
+                val valuations = overview?.valuation?.holdings.orEmpty()
+                val mepRate = overview?.valuation?.mepRate ?: 1_000.0
+                val walletHoldings = state.holdings.filter { it.isWallet }
+                val investableHoldings = state.holdings.filterNot { it.isWallet }
+                val bondHoldings = investableHoldings.filter { it.isSovereignUsdBond() }
+                val otherHoldings = investableHoldings.filterNot { it.isSovereignUsdBond() }
 
-        item {
-            SmartCard {
-                Text("Planificación", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenAnalytics,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Analítica", maxLines = 1, softWrap = false)
+                if (walletHoldings.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Billetera / FCI T+0",
+                            subtitle = "Cuenta transaccional de liquidez diaria (excluida de costo/ganancia y carry)",
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onOpenSalary,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sueldo", maxLines = 1, softWrap = false)
+                    items(walletHoldings.size) { index ->
+                        val rawHolding = walletHoldings[index]
+                        val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
+                        val holding = valuation?.holding ?: rawHolding
+                        HoldingRow(
+                            holding = holding,
+                            valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
+                            mepRate = mepRate,
+                            dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
+                            onOpenDetail = { onOpenHoldingDetail(holding.id) },
+                            onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
+                            onEdit = { onEditHolding(holding.id) },
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onOpenEmergency,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Rescate", maxLines = 1, softWrap = false)
+                }
+
+                if (bondHoldings.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Bonos soberanos USD",
+                            subtitle = "Flujos, TIR y cobros en dólares",
+                            actionLabel = "Estacionalidad",
+                            onAction = onOpenDollarSeasonality,
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onOpenRebalancing,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Macro", maxLines = 1, softWrap = false)
+                    item {
+                        SovereignBondsSummaryCard(
+                            bondHoldings = bondHoldings,
+                            mepRate = mepRate,
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onOpenRem,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("REM", maxLines = 1, softWrap = false)
+                    items(bondHoldings.size) { index ->
+                        val rawHolding = bondHoldings[index]
+                        val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
+                        val holding = valuation?.holding ?: rawHolding
+                        HoldingRow(
+                            holding = holding,
+                            valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
+                            mepRate = mepRate,
+                            dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
+                            onOpenDetail = { onOpenBondDetail(holding.id) },
+                            onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
+                            onEdit = { onEditHolding(holding.id) },
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onOpenDollarSeasonality,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Dólar", maxLines = 1, softWrap = false)
+                }
+
+                item {
+                    SectionHeader(
+                        title = "Letras y activos",
+                        subtitle = "LECAP, BONCAP, FCI, CEDEAR y MEP",
+                    )
+                }
+
+                if (otherHoldings.isEmpty()) {
+                    item {
+                        EmptyState(
+                            icon = Icons.AutoMirrored.Rounded.ShowChart,
+                            title = "Sin activos cargados",
+                            message = "Cargá LECAP/BONCAP, bonos, CEDEARs o dólares MEP con su valuación y vencimiento.",
+                        )
+                    }
+                } else {
+                    items(otherHoldings.size) { index ->
+                        val rawHolding = otherHoldings[index]
+                        val valuation = valuations.firstOrNull { it.holding.id == rawHolding.id }
+                        val holding = valuation?.holding ?: rawHolding
+                        HoldingRow(
+                            holding = holding,
+                            valueArsCents = valuation?.valueArsCents ?: holding.currentValueCents,
+                            mepRate = mepRate,
+                            dailyInterestCents = valuation?.dailyInterestCents ?: 0L,
+                            onOpenDetail = { onOpenHoldingDetail(holding.id) },
+                            onOpenEvolution = { onOpenInstrumentDetail(holding.id) },
+                            onEdit = { onEditHolding(holding.id) },
+                        )
+                    }
+                }
+            }
+
+            PortfolioSectionTab.PERFORMANCE -> {
+                item {
+                    SmartCard {
+                        SectionHeader(
+                            title = "Intereses día a día",
+                            subtitle = "Devengamiento diario por activo, FCI y bonos a finish",
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatTile(
+                                label = "Interés hoy",
+                                value = Fmt.signedArs(overview?.analytics?.dailyInterestCents ?: 0L),
+                                caption = "día actual",
+                                accent = Emerald,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatTile(
+                                label = "Proyección 30d",
+                                value = Fmt.signedArs(overview?.analytics?.monthlyInterestCents ?: 0L),
+                                caption = "prom. × 30 días",
+                                accent = Amber,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = onOpenDailyInterest,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Ver detalle de intereses día a día")
+                        }
+                    }
+                }
+
+                item {
+                    SmartCard {
+                        SectionHeader(
+                            title = "Evolución y analítica",
+                            subtitle = "Rendimiento de cartera (7d, 30d, YTD) y cotizaciones históricas",
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatTile(
+                                label = "Últimos 7 días",
+                                value = Fmt.signedPercent(overview?.analytics?.change7d?.percent),
+                                caption = Fmt.signedArs(overview?.analytics?.change7d?.gainCents ?: 0L),
+                                accent = windowColor(overview?.analytics?.change7d?.percent),
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatTile(
+                                label = "Últimos 30 días",
+                                value = Fmt.signedPercent(overview?.analytics?.change30d?.percent),
+                                caption = Fmt.signedArs(overview?.analytics?.trailing30dGainCents ?: 0L),
+                                accent = windowColor(overview?.analytics?.change30d?.percent),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenAnalytics,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Analítica", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenInstrumentDetail(0L) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ShowChart, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Cotizaciones", maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+
+            PortfolioSectionTab.TOOLS -> {
+                item { RebalanceCard(overview, onOpenRebalancing) }
+
+                item {
+                    SmartCard {
+                        SectionHeader(
+                            title = "Tasas, FCI y dólar",
+                            subtitle = "Comparadores para decidir dónde colocar pesos o cuándo dolarizar",
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = viewModel::syncRates,
+                                enabled = !state.isWorking,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Sincronizar TNA", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenComparaTasas,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ComparaTasas", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenFundEvaluator,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Icon(Icons.Rounded.Insights, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Evaluador FCI", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenRem,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Comparador REM", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenDollarSeasonality,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Estacionalidad del dólar · comprar o vender",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    SmartCard {
+                        SectionHeader(
+                            title = "Planificación y liquidez",
+                            subtitle = "Distribución del próximo sueldo y protocolo de rescate",
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenSalary,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Repartir sueldo", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenEmergency,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Text("Rescate emergencia", maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
             }
@@ -633,13 +723,13 @@ private fun SovereignBondsSummaryCard(
     SmartCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
             StatTile(
                 label = "Inversión bonos",
                 value = Fmt.usd(totalInvestedUsdCents),
-                caption = "Cupones ${Fmt.usd(totalCouponsUsdCents)}",
+                caption = "Capital invertido",
                 accent = Amber,
                 modifier = Modifier.weight(1f),
                 help = "Capital total invertido (a valor de compra) en tus bonos soberanos USD.",
@@ -647,18 +737,32 @@ private fun SovereignBondsSummaryCard(
             StatTile(
                 label = "Total a cobrar",
                 value = Fmt.usd(totalCollectUsdCents),
-                caption = "Final ${Fmt.usd(totalCapitalUsdCents)}",
+                caption = "Cupones + capital",
                 accent = Sky,
                 modifier = Modifier.weight(1f),
                 help = "Suma de todos los cupones pendientes más el cobro final de capital al vencimiento.",
             )
+        }
+        ThinDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             StatTile(
-                label = "Ganancia total",
+                label = "Ganancia a vto.",
                 value = Fmt.signedUsd(totalGainUsdCents),
-                caption = "${Fmt.signedPercent(totalGainPct, 2)} a vto.",
+                caption = "${Fmt.signedPercent(totalGainPct, 2)} sobre inversión",
                 accent = if (totalGainUsdCents >= 0L) Emerald else Rose,
                 modifier = Modifier.weight(1f),
                 help = "Total a cobrar (cupones + capital) menos tu inversión total.",
+            )
+            StatTile(
+                label = "Desglose cobros",
+                value = Fmt.usd(totalCouponsUsdCents),
+                caption = "Cupones · Final ${Fmt.usd(totalCapitalUsdCents)}",
+                accent = Emerald,
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -681,38 +785,34 @@ private fun HoldingRow(
     } else {
         kotlin.math.round(valueArsCents / safeMep).toLong()
     }
+    val typeLabel = when {
+        holding.isWallet -> "Billetera"
+        holding.assetType == AssetType.SOVEREIGN_BOND -> "Bono USD"
+        else -> holding.assetType.label
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onOpenDetail)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     PortfolioReconciliationEngine.displayLabel(holding),
                     style = MaterialTheme.typography.titleSmall.copy(fontFamily = PlexMono),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                TagPill(holding.assetType.label, color)
-                if (holding.isWallet) {
-                    TagPill("Billetera T+0", Emerald)
-                }
-                if (holding.isHoldToMaturityBond()) {
-                    TagPill("A finish · TIR", Emerald)
-                }
-                if (holding.isTracked) {
-                    TagPill(holding.source.label, Sky)
-                }
-                if (PortfolioReconciliationEngine.isManualValuationLocked(holding) && !holding.isHoldToMaturityBond()) {
-                    TagPill("Manual", Emerald)
-                }
+                TagPill(typeLabel, color)
             }
+            Spacer(Modifier.height(2.dp))
             Text(
                 holding.name.ifBlank { holding.assetType.label },
                 style = MaterialTheme.typography.bodySmall,
@@ -720,54 +820,8 @@ private fun HoldingRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (PortfolioValuationEngine.isDollarExposure(holding) && holding.currency == CurrencyCode.ARS) {
-                Text(
-                    "Computa como USD en rebalanceo 60/40",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Sky,
-                )
-            }
-            if (holding.isSovereignUsdBond()) {
-                val bondMep = if (mepRate > 1_100.0) mepRate else 1_600.0
-                val bondAnalysis = SovereignBondEngine.analyze(holding, mepRate = bondMep)
-                if (bondAnalysis != null) {
-                    val effectiveTir = if (bondAnalysis.holdToMaturity) {
-                        bondAnalysis.finishTirPercent ?: bondAnalysis.tirPercent
-                    } else {
-                        bondAnalysis.tirPercent
-                    }
-                    val tirLabel = if (bondAnalysis.holdToMaturity) "TIR finish" else "TIR"
-                    val tirText = effectiveTir?.let { "$tirLabel ${Fmt.percent(it, 2)}" } ?: "$tirLabel —"
-                    val parityText = "Paridad ${Fmt.percent(bondAnalysis.parityPercent, 1)}"
-                    val nextText = bondAnalysis.nextPaymentDate?.let { date ->
-                        " · Próx. ${Fmt.shortDate(date)} (${Fmt.usd(bondAnalysis.nextTotalAmountCents)})"
-                    }.orEmpty()
-                    Text(
-                        "$tirText · $parityText$nextText",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
-                        color = Emerald,
-                    )
-                    val netGainUsd = bondAnalysis.gainToMaturityFromCostUsdCents ?: bondAnalysis.gainToMaturityFromMarketUsdCents
-                    Text(
-                        "A cobrar ${Fmt.usd(bondAnalysis.totalRemainingUsdCents)} " +
-                            "(Cupones ${Fmt.usd(bondAnalysis.totalRemainingCouponsUsdCents)} + " +
-                            "Final ${Fmt.usd(bondAnalysis.totalRemainingAmortizationUsdCents)}) · " +
-                            "Ganancia ${Fmt.signedUsd(netGainUsd)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
-                        color = Sky,
-                    )
-                }
-            }
-            val maturity = holding.maturityDate
-            if (maturity != null) {
-                Text(
-                    "Vence ${Fmt.longDate(maturity)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Amber,
-                )
-            }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 if (holding.currency == CurrencyCode.USD) {
@@ -789,39 +843,6 @@ private fun HoldingRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
-            )
-            if (dailyInterestCents != 0L) {
-                Text(
-                    "${Fmt.signedArs(dailyInterestCents)} / día",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
-                    color = if (dailyInterestCents >= 0) Emerald else Rose,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        if (holding.isTracked) {
-            IconButton(
-                onClick = onOpenEvolution,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ShowChart,
-                    contentDescription = "Evolución",
-                    tint = if (dailyInterestCents >= 0) Emerald else Rose,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        IconButton(
-            onClick = onEdit,
-            modifier = Modifier.size(34.dp),
-        ) {
-            Icon(
-                Icons.Rounded.Edit,
-                contentDescription = "Editar",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
             )
         }
     }

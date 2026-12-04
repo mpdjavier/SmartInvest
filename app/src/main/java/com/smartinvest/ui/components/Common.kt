@@ -225,10 +225,10 @@ fun StatTile(
     help: String? = null,
 ) {
     val valueFontSize = when {
-        value.length >= 16 -> 12.5.sp
-        value.length >= 13 -> 14.sp
-        value.length >= 10 -> 15.5.sp
-        else -> 17.sp
+        value.length >= 16 -> 11.5.sp
+        value.length >= 13 -> 13.sp
+        value.length >= 10 -> 14.5.sp
+        else -> 16.5.sp
     }
     Column(modifier) {
         Row(
@@ -240,20 +240,23 @@ fun StatTile(
             Text(
                 label.uppercase(),
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.sp,
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
             if (help != null) {
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(2.dp))
                 HelpHint(help)
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Box(
-            modifier = Modifier.height(24.dp),
+            modifier = Modifier.height(22.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -261,8 +264,8 @@ fun StatTile(
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontFamily = PlexMono,
                     fontSize = valueFontSize,
-                    lineHeight = 20.sp,
-                    letterSpacing = (-0.3).sp,
+                    lineHeight = 18.sp,
+                    letterSpacing = (-0.5).sp,
                 ),
                 color = accent,
                 maxLines = 1,
@@ -274,7 +277,10 @@ fun StatTile(
             Spacer(Modifier.height(2.dp))
             Text(
                 caption,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.sp,
+                    letterSpacing = (-0.2).sp,
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,

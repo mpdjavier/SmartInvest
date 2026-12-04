@@ -128,6 +128,8 @@ fun ExpenseRecordRow.toDomain(): ExpenseRecord = ExpenseRecord(
     installmentCount = installmentCount,
     installmentPaid = installmentPaid,
     scope = ExpenseScope.fromDb(scope),
+    isRecurring = isRecurring,
+    recurrenceMonths = recurrenceMonths,
 )
 
 fun FundMovementEntity.toDomain(): FundMovement = FundMovement(

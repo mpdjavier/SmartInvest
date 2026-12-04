@@ -427,6 +427,43 @@ class PaymentAgendaViewModel @Inject constructor(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+private enum class PaymentsHubTab(val label: String) {
+    AGENDA("Agenda del mes"),
+    CALENDAR("Calendario mensual"),
+}
+
+@Composable
+fun PaymentsHubScreen(
+    initialTab: Int = 0,
+) {
+    var tab by remember(initialTab) {
+        mutableStateOf(
+            if (initialTab == 1) PaymentsHubTab.CALENDAR else PaymentsHubTab.AGENDA,
+        )
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            ChipRow(
+                options = PaymentsHubTab.entries,
+                selected = tab,
+                label = { it.label },
+                onSelect = { tab = it },
+            )
+        }
+        when (tab) {
+            PaymentsHubTab.AGENDA -> PaymentAgendaScreen(
+                onOpenCalendar = { tab = PaymentsHubTab.CALENDAR },
+            )
+            PaymentsHubTab.CALENDAR -> PaymentCalendarScreen()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PaymentAgendaScreen(
     onOpenCalendar: () -> Unit = {},

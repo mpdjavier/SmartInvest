@@ -33,11 +33,16 @@ class ObserveHouseholdSummaryUseCase @Inject constructor(
     operator fun invoke(month: YearMonth): Flow<HouseholdSummary> = combine(
         repository.observeMembers(),
         repository.observeMonthlyExpenses(month),
-        repository.observeFundMovements(month),
-        repository.observeFundBalance(),
         repository.observeSettlements(month),
-    ) { members, expenses, movements, balance, settlements ->
-        SettlementCalculator.calculate(month, members, expenses, movements, balance, settlements)
+    ) { members, expenses, settlements ->
+        SettlementCalculator.calculate(
+            month = month,
+            members = members,
+            expenses = expenses,
+            fundMovements = emptyList(),
+            fundBalanceCents = 0L,
+            settlements = settlements,
+        )
     }
 }
 
@@ -109,7 +114,13 @@ class ObservePortfolioOverviewUseCase @Inject constructor(
                 quotes = data.quotes,
                 today = today,
             )
-            val analytics = PortfolioAnalyticsEngine.calculate(valuation, data.snapshots, today)
+            val analytics = PortfolioAnalyticsEngine.calculate(
+                valuation = valuation,
+                snapshots = data.snapshots,
+                today = today,
+                holdings = data.holdings,
+                quotes = data.quotes,
+            )
             val referenceRate = MacroRiskEngine.referencePesoRate(data.wallets, data.holdings, currentSettings)
             val investable = MacroRiskEngine.investableValuation(valuation, currentSettings)
             val macro = MacroRiskEngine.assess(

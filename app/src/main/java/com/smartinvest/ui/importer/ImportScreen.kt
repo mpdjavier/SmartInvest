@@ -106,11 +106,13 @@ fun ImportScreen(
     ) {
         Text("Importar datos", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Traé los gastos compartidos que venías registrando en SplitHome o cargá un " +
-                "comprobante de banco/billetera.",
+            "Traé los gastos compartidos que venías registrando en SplitHome, importá " +
+                "reportes de banco/billetera/bróker o cargá un comprobante.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        StatementImportSection()
 
         SmartCard {
             SectionHeader(
@@ -157,9 +159,9 @@ fun ImportScreen(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "Se importan los gastos de la hoja \"Gastos\" y el saldo inicial de " +
-                    "\"Fondo Comun\". \"J\" se asigna a Vos, \"M\" a Mamá y \"Fondo\" queda " +
-                    "como gasto pagado por el fondo común.",
+                "Se importan los gastos de la hoja \"Gastos\". \"J\" se asigna a Vos, " +
+                    "\"M\" a Mamá y \"Fondo\" queda como gasto compartido pagado en efectivo; " +
+                    "el saldo inicial de \"Fondo Comun\" no se carga.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -232,9 +234,16 @@ private fun PreviewCard(
         KeyValueRow("Total registrado", Fmt.ars(parsed.totalCents), strong = true)
         KeyValueRow("Vos", "$primary gastos")
         KeyValueRow("Mamá", "$secondary gastos")
-        KeyValueRow("Fondo común", "$fund gastos")
-        KeyValueRow("Saldo inicial del fondo", Fmt.ars(parsed.fundInitialCents))
-        KeyValueRow("Compras pagadas con fondo", Fmt.ars(parsed.fundPurchaseCents))
+        if (fund > 0) {
+            KeyValueRow("Pagos con fondo", "$fund gastos")
+            KeyValueRow("Monto pagado con fondo", Fmt.ars(parsed.fundPurchaseCents))
+            Spacer(Modifier.height(8.dp))
+            InfoBanner(
+                "Los pagos con fondo de SplitHome se importan como gastos compartidos " +
+                    "en efectivo; el saldo inicial del fondo no se carga.",
+                color = Sky,
+            )
+        }
         if (parsed.installmentCount > 0) {
             KeyValueRow(
                 "Compras en cuotas",
@@ -318,8 +327,12 @@ private fun ReportCard(report: SplitHomeImportReport, onReset: () -> Unit) {
                 "${report.generatedInstallments} (${Fmt.ars(report.installmentPurchaseTotalCents)})",
             )
         }
-        KeyValueRow("Saldo inicial del fondo", Fmt.ars(report.fundInitialCents))
-        KeyValueRow("Compras pagadas con fondo", Fmt.ars(report.fundPurchasesCents))
+        if (report.fundPurchasesCents > 0) {
+            KeyValueRow(
+                "Pagos con fondo (como compartidos)",
+                Fmt.ars(report.fundPurchasesCents),
+            )
+        }
         KeyValueRow(
             "Categorías creadas",
             report.categoriesCreated.ifEmpty { listOf("ninguna") }.joinToString(", "),

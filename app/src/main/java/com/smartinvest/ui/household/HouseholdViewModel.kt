@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.smartinvest.core.money.MoneyParser
 import com.smartinvest.core.time.DateUtils
+import com.smartinvest.domain.engine.SettlementCalculator
 import com.smartinvest.domain.model.CreditCard
-import com.smartinvest.domain.model.FundMovement
 import com.smartinvest.domain.model.HouseholdCategory
 import com.smartinvest.domain.model.HouseholdMember
 import com.smartinvest.domain.model.HouseholdSummary
@@ -13,7 +13,6 @@ import com.smartinvest.domain.model.MonthlyExpenseItem
 import com.smartinvest.domain.model.SettlementTransfer
 import com.smartinvest.domain.repository.HouseholdRepository
 import com.smartinvest.domain.repository.NewSettlement
-import com.smartinvest.domain.usecase.ObserveHouseholdSummaryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,9 +31,7 @@ data class HouseholdUiState(
     val categories: List<HouseholdCategory> = emptyList(),
     val cards: List<CreditCard> = emptyList(),
     val expenses: List<MonthlyExpenseItem> = emptyList(),
-    val fundMovements: List<FundMovement> = emptyList(),
     val summary: HouseholdSummary? = null,
-    val fundBalanceCents: Long = 0,
     val isWorking: Boolean = false,
     val message: String? = null,
 )
@@ -43,14 +40,11 @@ private data class HouseholdBase(
     val members: List<HouseholdMember>,
     val categories: List<HouseholdCategory>,
     val cards: List<CreditCard>,
-    val fundBalanceCents: Long,
 )
 
 private data class HouseholdMonthContent(
     val month: YearMonth,
-    val summary: HouseholdSummary,
     val expenses: List<MonthlyExpenseItem>,
-    val movements: List<FundMovement>,
     val base: HouseholdBase,
 )
 
@@ -58,7 +52,6 @@ private data class HouseholdMonthContent(
 @HiltViewModel
 class HouseholdViewModel @Inject constructor(
     private val repository: HouseholdRepository,
-    observeSummary: ObserveHouseholdSummaryUseCase,
 ) : ViewModel() {
 
     private val month = MutableStateFlow(YearMonth.now())
@@ -69,38 +62,51 @@ class HouseholdViewModel @Inject constructor(
         repository.observeMembers(),
         repository.observeCategories(),
         repository.observeCards(),
-        repository.observeFundBalance(),
-    ) { members, categories, cards, fundBalance ->
-        HouseholdBase(members, categories, cards, fundBalance)
+    ) { members, categories, cards ->
+        HouseholdBase(members, categories, cards)
     }
 
     private val content = month.flatMapLatest { selectedMonth ->
         combine(
-            observeSummary(selectedMonth),
-            repository.observeMonthlyExpenses(selectedMonth),
-            repository.observeFundMovements(selectedMonth),
             base,
-        ) { summary, expenses, movements, baseData ->
+            repository.observeMonthlyExpenses(selectedMonth),
+        ) { baseData, expenses ->
             HouseholdMonthContent(
                 month = selectedMonth,
-                summary = summary,
                 expenses = expenses,
-                movements = movements,
                 base = baseData,
             )
         }
     }
 
-    val uiState = combine(content, message, working) { data, msg, isWorking ->
+    /**
+     * Single running balance for the household: every shared expense in history
+     * minus every registered payment. It deliberately does not depend on the
+     * selected month, so navigating months only changes the lists. The common
+     * fund was removed, so its movements and balance are always empty/zero.
+     */
+    private val debtSummary = combine(
+        base,
+        repository.observeAllMonthlyExpenses(),
+        repository.observeAllSettlements(),
+    ) { baseData, expenses, settlements ->
+        SettlementCalculator.calculateCumulative(
+            members = baseData.members,
+            expenses = expenses,
+            fundMovements = emptyList(),
+            fundBalanceCents = 0L,
+            settlements = settlements,
+        )
+    }
+
+    val uiState = combine(content, debtSummary, message, working) { data, summary, msg, isWorking ->
         HouseholdUiState(
             month = data.month,
             members = data.base.members,
             categories = data.base.categories,
             cards = data.base.cards,
             expenses = data.expenses,
-            fundMovements = data.movements,
-            summary = data.summary,
-            fundBalanceCents = data.base.fundBalanceCents,
+            summary = summary,
             isWorking = isWorking,
             message = msg,
         )
@@ -118,7 +124,7 @@ class HouseholdViewModel @Inject constructor(
         month.value = YearMonth.now()
     }
 
-    fun deleteExpense(id: Long) = perform("Gasto eliminado. Se actualizó el fondo si correspondía.") {
+    fun deleteExpense(id: Long) = perform("Gasto eliminado.") {
         repository.deleteExpense(id)
     }
 
@@ -128,56 +134,42 @@ class HouseholdViewModel @Inject constructor(
         repository.setInstallmentPaid(installmentId, paid)
     }
 
-    fun deleteFundMovement(id: Long) = perform("Movimiento eliminado.") {
-        repository.deleteFundMovement(id)
-    }
-
     fun registerSettlement(
-        transfer: SettlementTransfer?,
+        transfer: SettlementTransfer,
         amountText: String,
         note: String,
         date: LocalDate = DateUtils.today(),
-        advanceToNextMonth: Boolean = false,
     ) {
-        val parsedAmount = if (transfer == null) {
-            0L
-        } else {
-            val typed = MoneyParser.parseToCents(amountText)
-            if (typed == null || typed <= 0L) {
-                message.value = "Ingresá un monto mayor a cero para registrar la transferencia."
-                return
-            }
-            typed
+        val parsedAmount = MoneyParser.parseToCents(amountText)
+        if (parsedAmount == null || parsedAmount <= 0L) {
+            message.value = "Ingresá un monto mayor a cero para registrar la transferencia."
+            return
         }
-        val selectedMonth = month.value
-        val isPartial = transfer != null && parsedAmount < transfer.amountCents
-        val remainingCents = if (transfer != null) (transfer.amountCents - parsedAmount).coerceAtLeast(0L) else 0L
+        val isPartial = parsedAmount < transfer.amountCents
+        val remainingCents = (transfer.amountCents - parsedAmount).coerceAtLeast(0L)
         val confirmMsg = if (isPartial) {
             "Pago parcial registrado (${com.smartinvest.core.money.MoneyFormatter.ars(parsedAmount)}). " +
-                "Quedan ${com.smartinvest.core.money.MoneyFormatter.ars(remainingCents)} pendientes."
+                "Quedan ${com.smartinvest.core.money.MoneyFormatter.ars(remainingCents)} de deuda acumulada."
         } else {
-            "Liquidación registrada. El mes quedó saldado."
+            "Pago registrado. La deuda acumulada quedó saldada."
         }
         perform(confirmMsg) {
             repository.registerSettlement(
                 NewSettlement(
-                    month = selectedMonth,
-                    fromMemberId = transfer?.fromMemberId ?: 0L,
-                    fromName = transfer?.fromName.orEmpty(),
-                    toMemberId = transfer?.toMemberId ?: 0L,
-                    toName = transfer?.toName.orEmpty(),
+                    month = month.value,
+                    fromMemberId = transfer.fromMemberId,
+                    fromName = transfer.fromName,
+                    toMemberId = transfer.toMemberId,
+                    toName = transfer.toName,
                     amountCents = parsedAmount,
                     date = date,
                     note = note,
                 ),
             )
-            if (advanceToNextMonth && !isPartial) {
-                month.value = selectedMonth.plusMonths(1)
-            }
         }
     }
 
-    fun reopenSettlement(settlementId: Long) = perform("Mes reabierto. La liquidación fue eliminada.") {
+    fun reopenSettlement(settlementId: Long) = perform("Pago anulado. La deuda acumulada fue recalculada.") {
         repository.deleteSettlement(settlementId)
     }
 

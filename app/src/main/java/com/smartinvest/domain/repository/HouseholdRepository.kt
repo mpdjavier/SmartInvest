@@ -83,6 +83,10 @@ interface HouseholdRepository {
     fun observeExpenseDescriptions(): Flow<List<String>>
     fun observeFundMovements(month: YearMonth): Flow<List<FundMovement>>
     fun observeSettlements(month: YearMonth): Flow<List<RegisteredSettlement>>
+    /** All expense occurrences in history, used by the accumulated debt. */
+    fun observeAllMonthlyExpenses(): Flow<List<MonthlyExpenseItem>>
+    fun observeAllFundMovements(): Flow<List<FundMovement>>
+    fun observeAllSettlements(): Flow<List<RegisteredSettlement>>
     fun observeFundBalance(): Flow<Long>
     suspend fun currentFundBalance(): Long
 

@@ -144,6 +144,29 @@ interface ExpenseDao {
     )
     fun observeInstallmentRows(month: String): Flow<List<InstallmentRow>>
 
+    @Query(
+        """
+        SELECT i.id AS installmentId,
+               i.expenseId AS expenseId,
+               i.number AS number,
+               i.count AS count,
+               i.dueMonth AS dueMonth,
+               i.amountCents AS amountCents,
+               i.isPaid AS isPaid,
+               e.description AS description,
+               e.totalAmountCents AS totalAmountCents,
+               e.categoryId AS categoryId,
+               e.paidByMemberId AS paidByMemberId,
+               e.creditCardId AS creditCardId,
+               e.dateEpochDay AS dateEpochDay,
+               e.scope AS scope
+        FROM installments i
+        INNER JOIN expenses e ON e.id = i.expenseId
+        ORDER BY e.dateEpochDay DESC, e.id DESC, i.number ASC
+        """,
+    )
+    fun observeAllInstallmentRows(): Flow<List<InstallmentRow>>
+
     @Query("SELECT * FROM expenses WHERE id = :id")
     suspend fun getById(id: Long): ExpenseEntity?
 
@@ -185,7 +208,9 @@ interface ExpenseDao {
                i.number AS installmentNumber,
                i.count AS installmentCount,
                i.isPaid AS installmentPaid,
-               e.scope AS scope
+               e.scope AS scope,
+               e.isRecurring AS isRecurring,
+               e.recurrenceMonths AS recurrenceMonths
         FROM expenses e
         LEFT JOIN installments i
             ON i.expenseId = e.id AND e.paymentMethod = 'CREDIT'
@@ -307,6 +332,9 @@ interface FundMovementDao {
 interface SettlementDao {
     @Query("SELECT * FROM settlements WHERE month = :month ORDER BY dateEpochDay DESC, id DESC")
     fun observeForMonth(month: String): Flow<List<SettlementEntity>>
+
+    @Query("SELECT * FROM settlements ORDER BY dateEpochDay DESC, id DESC")
+    fun observeAll(): Flow<List<SettlementEntity>>
 
     @Query("SELECT * FROM settlements WHERE month = :month ORDER BY dateEpochDay DESC, id DESC")
     suspend fun getForMonth(month: String): List<SettlementEntity>

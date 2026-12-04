@@ -1,40 +1,46 @@
 package com.smartinvest.ui.household
 
+import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,16 +56,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smartinvest.domain.engine.HouseholdDebtExporter
 import com.smartinvest.domain.model.CreditCard
-import com.smartinvest.domain.model.ExpensePaymentMethod
 import com.smartinvest.domain.model.ExpenseScope
-import com.smartinvest.domain.model.FundMovement
-import com.smartinvest.domain.model.FundMovementType
+import com.smartinvest.domain.model.HouseholdMember
 import com.smartinvest.domain.model.HouseholdSummary
 import com.smartinvest.domain.model.MemberSettlement
 import com.smartinvest.domain.model.MonthlyExpenseItem
@@ -89,24 +95,21 @@ import java.time.YearMonth
 fun HouseholdScreen(
     onNewExpense: (YearMonth) -> Unit,
     onEditExpense: (YearMonth, Long) -> Unit = { _, _ -> },
-    onFundMovement: (YearMonth) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPaymentAgenda: () -> Unit = {},
     onOpenPaymentCalendar: () -> Unit = {},
     onOpenExpenseSearch: () -> Unit = {},
     onOpenExpenseReport: () -> Unit = {},
+    onOpenImport: () -> Unit = {},
     viewModel: HouseholdViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingExpense by remember { mutableStateOf<MonthlyExpenseItem?>(null) }
-    var pendingFundMovement by remember { mutableStateOf<FundMovement?>(null) }
     var settlementDialogTransfer by remember { mutableStateOf<SettlementTransfer?>(null) }
     var settlementDialogPartial by remember { mutableStateOf(false) }
     var showSettlementDialog by remember { mutableStateOf(false) }
 
-    val categories = state.categories.associateBy { it.id }
     val members = state.members.associateBy { it.id }
-    val cards = state.cards.associateBy { it.id }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -142,75 +145,57 @@ fun HouseholdScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
                         onClick = { onNewExpense(state.month) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
+                            .height(46.dp),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Nuevo gasto", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
-                        onClick = { onFundMovement(state.month) },
+                        onClick = onOpenImport,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
+                            .height(46.dp),
                     ) {
-                        Icon(Icons.Rounded.Savings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Fondo", maxLines = 1, softWrap = false)
+                        Text("Importar reportes", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    OutlinedButton(
+                        onClick = onOpenPaymentAgenda,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Vencimientos", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                     OutlinedButton(
                         onClick = onOpenExpenseSearch,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
+                            .height(42.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                     ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Buscar gastos", maxLines = 1, softWrap = false)
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Historial / CSV", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
-                        onClick = onOpenExpenseReport,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp),
-                    ) {
-                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Reportes", maxLines = 1, softWrap = false)
-                    }
-                }
-                OutlinedButton(
-                    onClick = onOpenPaymentAgenda,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Agenda de pagos y vencimientos", maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(
-                    onClick = onOpenPaymentCalendar,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Calendario de pagos recurrentes", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -219,13 +204,21 @@ fun HouseholdScreen(
             item {
                 SettlementCard(
                     summary = summary,
+                    month = state.month,
                     onOpenSettleDialog = { transfer, partial ->
                         settlementDialogTransfer = transfer
                         settlementDialogPartial = partial
                         showSettlementDialog = true
                     },
                     onReopenSettlement = viewModel::reopenSettlement,
-                    onAdvanceMonth = viewModel::nextMonth,
+                )
+            }
+            item {
+                DebtBreakdownCard(
+                    summary = summary,
+                    month = state.month,
+                    expenses = state.expenses,
+                    members = state.members,
                 )
             }
         }
@@ -252,54 +245,20 @@ fun HouseholdScreen(
                 )
             }
         } else {
-            items(
-                items = state.expenses,
-                key = { "${it.expenseId}-${it.installmentId ?: "cash"}" },
-            ) { expense ->
-                ExpenseCard(
-                    expense = expense,
-                    categoryName = categories[expense.categoryId]?.let { "${it.emoji} ${it.name}" } ?: "Categoría",
-                    categoryColor = colorFromHex(categories[expense.categoryId]?.colorHex ?: "#38BDF8", Sky),
-                    payerName = members[expense.paidByMemberId]?.name ?: "Integrante",
-                    cardName = cards[expense.creditCardId]?.name,
-                    onTogglePaid = { paid ->
+            item {
+                ExpenseTable(
+                    expenses = state.expenses,
+                    onTogglePaid = { expense, paid ->
                         expense.installmentId?.let { viewModel.setInstallmentPaid(it, paid) }
                     },
-                    onEdit = { onEditExpense(state.month, expense.expenseId) },
-                    onDelete = { pendingExpense = expense },
+                    onEdit = { expense -> onEditExpense(state.month, expense.expenseId) },
+                    onDelete = { expense -> pendingExpense = expense },
                 )
             }
         }
 
         item {
             ThinDivider()
-        }
-
-        item {
-            SectionHeader(
-                title = "Fondo común",
-                subtitle = "Saldo ${Fmt.ars(state.fundBalanceCents)}",
-                actionLabel = "Movimiento",
-                onAction = { onFundMovement(state.month) },
-            )
-        }
-
-        if (state.fundMovements.isEmpty()) {
-            item {
-                EmptyState(
-                    icon = Icons.Rounded.Savings,
-                    title = "Fondo sin movimientos",
-                    message = "Cargá aportes o extracciones. Las compras pagadas con el fondo se descuentan automáticamente.",
-                )
-            }
-        } else {
-            items(state.fundMovements, key = { it.id }) { movement ->
-                FundMovementCard(
-                    movement = movement,
-                    memberName = movement.memberId?.let { members[it]?.name } ?: "Fondo común",
-                    onDelete = { pendingFundMovement = movement },
-                )
-            }
         }
 
         item {
@@ -313,7 +272,7 @@ fun HouseholdScreen(
             message = if (expense.isInstallment) {
                 "Se eliminará la compra completa y todas sus cuotas. Esta acción no se puede deshacer."
             } else {
-                "Se eliminará \"${expense.description}\". Si se pagó con el fondo, el saldo se repone."
+                "Se eliminará \"${expense.description}\". Esta acción no se puede deshacer."
             },
             onConfirm = {
                 viewModel.deleteExpense(expense.expenseId)
@@ -323,81 +282,51 @@ fun HouseholdScreen(
         )
     }
 
-    pendingFundMovement?.let { movement ->
-        ConfirmDialog(
-            title = "Eliminar movimiento",
-            message = "Se eliminará \"${movement.description}\" del fondo común.",
-            onConfirm = {
-                viewModel.deleteFundMovement(movement.id)
-                pendingFundMovement = null
-            },
-            onDismiss = { pendingFundMovement = null },
-        )
-    }
-
     if (showSettlementDialog) {
-        SettlementDialog(
-            month = state.month,
-            transfer = settlementDialogTransfer,
-            startAsPartial = settlementDialogPartial,
-            onConfirm = { amountText, note, advance ->
-                viewModel.registerSettlement(
-                    transfer = settlementDialogTransfer,
-                    amountText = amountText,
-                    note = note,
-                    advanceToNextMonth = advance,
-                )
-                showSettlementDialog = false
-            },
-            onDismiss = { showSettlementDialog = false },
-        )
+        val dialogTransfer = settlementDialogTransfer
+        if (dialogTransfer != null) {
+            SettlementDialog(
+                transfer = dialogTransfer,
+                startAsPartial = settlementDialogPartial,
+                onConfirm = { amountText, note ->
+                    viewModel.registerSettlement(
+                        transfer = dialogTransfer,
+                        amountText = amountText,
+                        note = note,
+                    )
+                    showSettlementDialog = false
+                },
+                onDismiss = { showSettlementDialog = false },
+            )
+        }
     }
 }
 
 @Composable
 private fun SettlementCard(
     summary: HouseholdSummary,
+    month: YearMonth,
     onOpenSettleDialog: (SettlementTransfer?, Boolean) -> Unit,
     onReopenSettlement: (Long) -> Unit,
-    onAdvanceMonth: () -> Unit,
 ) {
     SmartCard {
         val (pillText, pillColor) = when {
-            // A registered close does not hide a still-pending balance (partial payment).
-            summary.mainTransfer != null -> "Saldo pendiente" to Amber
-            summary.isMonthClosed -> "Mes saldado" to Emerald
-            summary.isBalanced -> "Equilibrado" to Emerald
-            else -> "A transferir" to Amber
+            summary.mainTransfer != null -> "Deuda pendiente" to Amber
+            summary.hasActivity -> "Sin deuda" to Emerald
+            else -> "Sin movimientos" to Sky
         }
         SectionHeader(
-            title = "Liquidación del mes",
-            subtitle = "Contribuciones netas ${Fmt.ars(summary.totalNetContributionsCents)}",
+            title = "Deuda acumulada",
+            subtitle = "Aportes netos históricos ${Fmt.ars(summary.totalNetContributionsCents)}",
             action = { TagPill(pillText, pillColor) },
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile(
-                label = "Gasto total",
+                label = "Gasto histórico",
                 value = Fmt.compact(summary.totalSpendCents),
                 caption = "Directo ${Fmt.ars(summary.directSpendCents)}",
                 accent = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            StatTile(
-                label = "Cuotas del mes",
-                value = Fmt.compact(summary.installmentSpendCents),
-                caption = "${summary.installmentCount} cuotas · ${Fmt.ars(summary.pendingInstallmentsCents)} pend.",
-                accent = Amber,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile(
-                label = "Cubierto por fondo",
-                value = Fmt.compact(summary.fundSpendCents),
-                caption = "No se imputa a nadie",
-                accent = Sky,
                 modifier = Modifier.weight(1f),
             )
             StatTile(
@@ -408,6 +337,7 @@ private fun SettlementCard(
                 modifier = Modifier.weight(1f),
             )
         }
+        Spacer(Modifier.height(12.dp))
         if (summary.ownSpendCents > 0L || summary.otherSpendCents > 0L) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -438,114 +368,81 @@ private fun SettlementCard(
             Spacer(Modifier.height(10.dp))
             InfoBanner(
                 "Hay ${Fmt.ars(summary.pendingCloseCents)} en compras con tarjeta que todavía no cerraron. " +
-                    "Se suman al total recién después de la fecha de cierre.",
+                    "Se suman a la deuda acumulada recién después de la fecha de cierre.",
                 color = Amber,
-            )
-        }
-        if (summary.statementPaymentCents > 0L) {
-            Spacer(Modifier.height(10.dp))
-            InfoBanner(
-                "Hay ${Fmt.ars(summary.statementPaymentCents)} en pagos de resumen de tarjeta. " +
-                    "No suman al total porque ya están contados en las cuotas.",
-                color = Sky,
             )
         }
         Spacer(Modifier.height(14.dp))
         val transfer = summary.mainTransfer
-        when {
-            // Pending transfers win over the registered close: a partial payment must
-            // still show what is left to transfer.
-            transfer != null -> {
-                val alreadyPaid = summary.settlements
-                    .filter { !it.isClosingMarker && it.amountCents > 0L }
-                    .sumOf { it.amountCents }
-                val prefix = if (alreadyPaid > 0L) {
-                    "Ya se saldaron ${Fmt.ars(alreadyPaid)}. Queda pendiente: "
-                } else {
-                    ""
-                }
-                InfoBanner(
-                    "${prefix}${transfer.fromName} debe transferir ${Fmt.ars(transfer.amountCents)} a " +
-                        "${transfer.toName} para empatar a partes iguales.",
-                    color = Amber,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = { onOpenSettleDialog(transfer, true) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Pago parcial", maxLines = 1, softWrap = false)
-                    }
-                    Button(
-                        onClick = { onOpenSettleDialog(transfer, false) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Saldar total", maxLines = 1, softWrap = false)
-                    }
-                }
-                if (summary.settlements.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Transferencias registradas este mes (${Fmt.ars(alreadyPaid)} abonados)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    summary.settlements.forEach { record ->
-                        RegisteredSettlementRow(
-                            record = record,
-                            isPartial = true,
-                            onReopen = { onReopenSettlement(record.id) },
-                        )
-                    }
-                }
+        val alreadyPaid = summary.settlements
+            .filter { !it.isClosingMarker && it.amountCents > 0L }
+            .sumOf { it.amountCents }
+        if (transfer != null) {
+            val prefix = if (alreadyPaid > 0L) {
+                "Pagos registrados ${Fmt.ars(alreadyPaid)}. Queda pendiente: "
+            } else {
+                ""
             }
-            summary.isMonthClosed -> {
-                val closedDate = summary.settlementDate?.let(Fmt::shortDate) ?: "hoy"
-                InfoBanner(
-                    "Cuentas saldadas manualmente el $closedDate. Podés arrancar de nuevo en el mes siguiente.",
-                    color = Emerald,
-                )
-                Spacer(Modifier.height(10.dp))
-                summary.settlements.forEach { record ->
-                    RegisteredSettlementRow(
-                        record = record,
-                        isPartial = false,
-                        onReopen = { onReopenSettlement(record.id) },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
+            InfoBanner(
+                "${prefix}${transfer.fromName} debe transferir ${Fmt.ars(transfer.amountCents)} a " +
+                    "${transfer.toName} para igualar los aportes históricos.",
+                color = Amber,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = onAdvanceMonth,
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenSettleDialog(transfer, true) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                 ) {
-                    Text("Arrancar mes siguiente")
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Pago parcial", maxLines = 1, softWrap = false)
+                }
+                Button(
+                    onClick = { onOpenSettleDialog(transfer, false) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Saldar total", maxLines = 1, softWrap = false)
                 }
             }
-            summary.hasActivity -> {
-                InfoBanner("Cuentas equilibradas. No hay transferencias pendientes.", color = Emerald)
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { onOpenSettleDialog(null, false) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Cerrar mes manualmente")
-                }
+        } else if (summary.hasActivity) {
+            val paidDetail = if (alreadyPaid > 0L) {
+                " Pagos registrados: ${Fmt.ars(alreadyPaid)}."
+            } else {
+                ""
             }
-            else -> InfoBanner("Sin movimientos en el mes. El fondo común sigue disponible.", color = Sky)
+            InfoBanner(
+                "Sin deuda acumulada. Los aportes históricos están equilibrados.$paidDetail",
+                color = Emerald,
+            )
+        } else {
+            InfoBanner("Sin movimientos compartidos todavía.", color = Sky)
+        }
+
+        val monthSettlements = summary.settlements.filter { it.month == month }
+        if (monthSettlements.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Pagos registrados en ${Fmt.month(month)}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            monthSettlements.forEach { record ->
+                RegisteredSettlementRow(
+                    record = record,
+                    isPartial = summary.mainTransfer != null,
+                    onReopen = { onReopenSettlement(record.id) },
+                )
+            }
         }
         if (summary.members.isNotEmpty()) {
             ThinDivider()
             Text(
-                "Aportes netos por integrante",
+                "Aportes netos acumulados por integrante",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -553,14 +450,113 @@ private fun SettlementCard(
             summary.members.forEach { member ->
                 SettlementMemberRow(member, maxNet)
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Fondo: aportes ${Fmt.ars(summary.fundContributionsCents)} · " +
-                    "extracciones ${Fmt.ars(summary.fundWithdrawalsCents)} · saldo ${Fmt.ars(summary.fundBalanceCents)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
+    }
+}
+
+@Composable
+private fun DebtBreakdownCard(
+    summary: HouseholdSummary,
+    month: YearMonth,
+    expenses: List<MonthlyExpenseItem>,
+    members: List<HouseholdMember>,
+) {
+    val context = LocalContext.current
+    var showDetail by remember { mutableStateOf(false) }
+    val shareText = remember(summary, month, expenses, members) {
+        HouseholdDebtExporter.shareText(
+            summary = summary,
+            expenses = expenses,
+            members = members,
+            detailMonth = month,
+        )
+    }
+
+    SmartCard {
+        SectionHeader(
+            title = "Desglose de deuda",
+            subtitle = "Deuda acumulada lista para compartir con la otra parte",
+            action = {
+                TagPill(
+                    text = if (summary.transfers.isNotEmpty()) "Pendiente" else "Sin deuda",
+                    color = if (summary.transfers.isNotEmpty()) Amber else Emerald,
+                )
+            },
+        )
+        Spacer(Modifier.height(12.dp))
+        val mainTransfer = summary.mainTransfer
+        if (mainTransfer != null) {
+            InfoBanner(
+                "${mainTransfer.fromName} → ${mainTransfer.toName} · " +
+                    Fmt.ars(mainTransfer.amountCents),
+                color = Amber,
+            )
+        } else {
+            InfoBanner("No hay deuda acumulada pendiente.", color = Emerald)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Objetivo igualitario histórico ${Fmt.ars(summary.fairShareCents)} por integrante · " +
+                "aportes netos ${Fmt.ars(summary.totalNetContributionsCents)}.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = { showDetail = true },
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ReceiptLong,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("Ver detalle", maxLines = 1, softWrap = false)
+            }
+            Button(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Deuda acumulada · SmartInvest")
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Compartir desglose"))
+                },
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Compartir", maxLines = 1, softWrap = false)
+            }
+        }
+    }
+
+    if (showDetail) {
+        AlertDialog(
+            onDismissRequest = { showDetail = false },
+            title = { Text("Deuda acumulada") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        shareText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDetail = false }) {
+                    Text("Cerrar")
+                }
+            },
+        )
     }
 }
 
@@ -608,99 +604,80 @@ private fun RegisteredSettlementRow(
 
 @Composable
 private fun SettlementDialog(
-    month: YearMonth,
-    transfer: SettlementTransfer?,
+    transfer: SettlementTransfer,
     startAsPartial: Boolean = false,
-    onConfirm: (amountText: String, note: String, advanceToNextMonth: Boolean) -> Unit,
+    onConfirm: (amountText: String, note: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val formatCents = { cents: Long ->
         String.format(java.util.Locale.forLanguageTag("es-AR"), "%.2f", cents / 100.0)
     }
     val defaultAmount = remember(transfer, startAsPartial) {
-        if (startAsPartial || transfer == null) "" else formatCents(transfer.amountCents)
+        if (startAsPartial) "" else formatCents(transfer.amountCents)
     }
     var amountText by remember(transfer, startAsPartial) { mutableStateOf(defaultAmount) }
     var note by remember(transfer, startAsPartial) {
         mutableStateOf(if (startAsPartial) "Pago parcial" else "")
     }
-    var advance by remember(transfer, startAsPartial) { mutableStateOf(!startAsPartial) }
 
     val typedCents = remember(amountText) {
         com.smartinvest.core.money.MoneyParser.parseToCents(amountText) ?: 0L
     }
-    val remainingAfterPayment = if (transfer != null) {
-        (transfer.amountCents - typedCents).coerceAtLeast(0L)
-    } else {
-        0L
-    }
-    val isPartialPayment = transfer != null && typedCents > 0L && typedCents < transfer.amountCents
+    val remainingAfterPayment = (transfer.amountCents - typedCents).coerceAtLeast(0L)
+    val isPartialPayment = typedCents > 0L && typedCents < transfer.amountCents
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                when {
-                    transfer == null -> "Cerrar ${Fmt.month(month)}"
-                    startAsPartial || isPartialPayment -> "Transferencia parcial · ${Fmt.month(month)}"
-                    else -> "Saldar cuentas de ${Fmt.month(month)}"
+                if (startAsPartial || isPartialPayment) {
+                    "Transferencia parcial"
+                } else {
+                    "Saldar deuda acumulada"
                 },
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (transfer != null) {
-                    Text(
-                        "${transfer.fromName} le transfiere a ${transfer.toName}. " +
-                            "Deuda actual pendiente: ${Fmt.ars(transfer.amountCents)}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    com.smartinvest.ui.components.ChipRow(
-                        options = listOf(25, 50, 75, 100),
-                        selected = when (typedCents) {
-                            (transfer.amountCents * 25) / 100 -> 25
-                            (transfer.amountCents * 50) / 100 -> 50
-                            (transfer.amountCents * 75) / 100 -> 75
-                            transfer.amountCents -> 100
-                            else -> 0
+                Text(
+                    "${transfer.fromName} le transfiere a ${transfer.toName}. " +
+                        "Deuda acumulada pendiente: ${Fmt.ars(transfer.amountCents)}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                com.smartinvest.ui.components.ChipRow(
+                    options = listOf(25, 50, 75, 100),
+                    selected = when (typedCents) {
+                        (transfer.amountCents * 25) / 100 -> 25
+                        (transfer.amountCents * 50) / 100 -> 50
+                        (transfer.amountCents * 75) / 100 -> 75
+                        transfer.amountCents -> 100
+                        else -> 0
+                    },
+                    label = { pct -> if (pct == 100) "Total (100%)" else "$pct%" },
+                    onSelect = { pct ->
+                        val targetCents = if (pct == 100) {
+                            transfer.amountCents
+                        } else {
+                            (transfer.amountCents * pct) / 100
+                        }
+                        amountText = formatCents(targetCents)
+                    },
+                )
+                AmountInput(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = "Monto a transferir",
+                )
+                if (typedCents > 0L) {
+                    InfoBanner(
+                        if (isPartialPayment) {
+                            "Se descuentan ${Fmt.ars(typedCents)} de la deuda acumulada. " +
+                                "Quedará un saldo pendiente de ${Fmt.ars(remainingAfterPayment)}."
+                        } else {
+                            "Cubre el total pendiente (${Fmt.ars(transfer.amountCents)}). " +
+                                "La deuda acumulada quedará en cero."
                         },
-                        label = { pct -> if (pct == 100) "Total (100%)" else "$pct%" },
-                        onSelect = { pct ->
-                            val targetCents = if (pct == 100) {
-                                transfer.amountCents
-                            } else {
-                                (transfer.amountCents * pct) / 100
-                            }
-                            amountText = formatCents(targetCents)
-                            if (pct < 100) advance = false
-                        },
-                    )
-                    AmountInput(
-                        value = amountText,
-                        onValueChange = {
-                            amountText = it
-                            val parsed = com.smartinvest.core.money.MoneyParser.parseToCents(it) ?: 0L
-                            if (parsed in 1 until transfer.amountCents) {
-                                advance = false
-                            }
-                        },
-                        label = "Monto a transferir",
-                    )
-                    if (typedCents > 0L) {
-                        InfoBanner(
-                            if (isPartialPayment) {
-                                "Se descuentan ${Fmt.ars(typedCents)} de la deuda. " +
-                                    "Quedará un saldo pendiente de ${Fmt.ars(remainingAfterPayment)}."
-                            } else {
-                                "Cubre el total pendiente (${Fmt.ars(transfer.amountCents)}). El mes quedará en cero."
-                            },
-                            color = if (isPartialPayment) Amber else Emerald,
-                        )
-                    }
-                } else {
-                    Text(
-                        "El mes ya está equilibrado. Al cerrarlo queda constancia de que hicieron cuentas.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isPartialPayment) Amber else Emerald,
                     )
                 }
                 OutlinedTextField(
@@ -711,29 +688,14 @@ private fun SettlementDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (!isPartialPayment) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = advance, onCheckedChange = { advance = it })
-                        Text(
-                            "Ir al mes siguiente al confirmar",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(amountText, note, if (isPartialPayment) false else advance) },
-                enabled = transfer == null || typedCents > 0L,
+                onClick = { onConfirm(amountText, note) },
+                enabled = typedCents > 0L,
             ) {
-                Text(
-                    when {
-                        transfer == null -> "Confirmar cierre"
-                        isPartialPayment -> "Registrar pago"
-                        else -> "Saldar total"
-                    },
-                )
+                Text(if (isPartialPayment) "Registrar pago" else "Saldar total")
             }
         },
         dismissButton = {
@@ -791,20 +753,14 @@ private fun SettlementMemberRow(member: MemberSettlement, maxNet: Long) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExpenseCard(
-    expense: MonthlyExpenseItem,
-    categoryName: String,
-    categoryColor: Color,
-    payerName: String,
-    cardName: String?,
-    onTogglePaid: (Boolean) -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
+private fun ExpenseTable(
+    expenses: List<MonthlyExpenseItem>,
+    onTogglePaid: (MonthlyExpenseItem, Boolean) -> Unit,
+    onEdit: (MonthlyExpenseItem) -> Unit,
+    onDelete: (MonthlyExpenseItem) -> Unit,
 ) {
     Card(
-        onClick = onEdit,
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(
@@ -812,218 +768,191 @@ private fun ExpenseCard(
             MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
         ),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(categoryColor.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(categoryName.take(2), style = MaterialTheme.typography.titleMedium, color = categoryColor)
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        expense.description,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "$payerName · ${expense.paymentMethod.shortLabel} · ${Fmt.shortDate(expense.date)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(Modifier.fillMaxWidth()) {
+            ExpenseTableHeader()
+            expenses.forEachIndexed { index, expense ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        Fmt.ars(expense.monthlyCents),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = PlexMono),
-                        maxLines = 1,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (expense.isInstallment) {
-                        Text(
-                            "Total ${Fmt.ars(expense.totalCents)}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
-                            maxLines = 1,
-                            softWrap = false,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.Edit,
-                        contentDescription = "Editar",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = "Eliminar",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-            }
-            val tags = buildList<Pair<String, Color>> {
-                if (expense.scope == ExpenseScope.OWN) {
-                    add("Propio" to Sky)
-                }
-                if (expense.scope == ExpenseScope.OTHER) {
-                    add("Otra parte" to Amber)
-                }
-                if (expense.isInstallment) {
-                    add((expense.installmentLabel ?: "Cuota") to Amber)
-                }
-                if (expense.paymentMethod == ExpensePaymentMethod.COMMON_FUND) {
-                    add("Fondo común" to Sky)
-                }
-                if (expense.paymentMethod == ExpensePaymentMethod.WALLET_FCI) {
-                    add("FCI billetera" to Emerald)
-                }
-                if (expense.pendingClose) {
-                    add("Pendiente de cierre" to Amber)
-                }
-                if (expense.isStatementPayment) {
-                    add("Pago de resumen" to Sky)
-                }
-                if (cardName != null) {
-                    add(cardName to Amber)
-                }
-                add(categoryName to categoryColor)
-            }
-            FlowRow(
-                modifier = Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                tags.forEach { (label, color) -> TagPill(label, color) }
-            }
-            if (expense.pendingClose) {
-                Text(
-                    expense.cardClosingDate?.let {
-                        "No suma al total hasta el cierre del ${Fmt.shortDate(it)}"
-                    } ?: "No suma al total hasta el cierre de la tarjeta",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Amber,
-                    modifier = Modifier.padding(top = 4.dp),
+                ExpenseRow(
+                    expense = expense,
+                    onTogglePaid = { paid -> onTogglePaid(expense, paid) },
+                    onEdit = { onEdit(expense) },
+                    onDelete = { onDelete(expense) },
                 )
-            }
-            if (expense.isStatementPayment) {
-                Text(
-                    "No suma al total: ya está contado en las cuotas de la tarjeta",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Sky,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            if (expense.isInstallment) {
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = expense.installmentPaid == true,
-                        onCheckedChange = onTogglePaid,
-                    )
-                    Text(
-                        if (expense.installmentPaid == true) "Cuota pagada" else "Marcar cuota pagada",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (expense.installmentPaid == true) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = Emerald, modifier = Modifier.size(16.dp))
-                    }
-                }
             }
         }
     }
 }
 
 @Composable
-private fun FundMovementCard(
-    movement: FundMovement,
-    memberName: String,
+private fun ExpenseTableHeader() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "FECHA",
+            modifier = Modifier.width(56.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(24.dp))
+        Text(
+            "CONCEPTO",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Text(
+            "MONTO",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(32.dp))
+    }
+}
+
+@Composable
+private fun ExpenseRow(
+    expense: MonthlyExpenseItem,
+    onTogglePaid: (Boolean) -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val (icon, color, sign) = when (movement.type) {
-        FundMovementType.CONTRIBUTION -> Triple(Icons.Rounded.Add, Emerald, "+")
-        FundMovementType.WITHDRAWAL -> Triple(Icons.Rounded.SwapHoriz, Rose, "−")
-        FundMovementType.EXPENSE -> Triple(Icons.Rounded.ShoppingCart, Amber, "−")
+    val shared = expense.scope == ExpenseScope.SHARED
+    val note = buildList {
+        when (expense.scope) {
+            ExpenseScope.OWN -> add("Propio")
+            ExpenseScope.OTHER -> add("Otra parte")
+            ExpenseScope.SHARED -> Unit
+        }
+        if (expense.isInstallment) add(expense.installmentLabel ?: "Cuota")
+        if (expense.pendingClose) add("Pendiente de cierre")
+        if (expense.isStatementPayment) add("Pago de resumen")
+    }.joinToString(" · ")
+    val noteColor = when {
+        expense.pendingClose || expense.isInstallment -> Amber
+        expense.isStatementPayment || expense.scope == ExpenseScope.OWN -> Sky
+        expense.scope == ExpenseScope.OTHER -> Amber
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Card(
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-        ),
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Text(
+            Fmt.shortDate(expense.date),
+            modifier = Modifier.width(56.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier.width(24.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(color.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    movement.description,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${movement.type.label} · $memberName · ${Fmt.shortDate(movement.date)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "$sign ${Fmt.ars(movement.amountCents)}",
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = PlexMono),
-                maxLines = 1,
-                softWrap = false,
-                color = color,
+            Icon(
+                imageVector = if (shared) {
+                    Icons.Rounded.CheckCircle
+                } else {
+                    Icons.Rounded.RadioButtonUnchecked
+                },
+                contentDescription = if (shared) "Compartido" else "No compartido",
+                tint = if (shared) {
+                    Emerald
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                },
+                modifier = Modifier.size(18.dp),
             )
-            if (movement.expenseId == null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = "Eliminar",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                expense.description,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (note.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        note,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = noteColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (expense.isInstallment) {
+                        Spacer(Modifier.width(6.dp))
+                        InstallmentPaidAction(
+                            paid = expense.installmentPaid == true,
+                            onToggle = onTogglePaid,
+                        )
+                    }
                 }
             }
         }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            Fmt.ars(expense.monthlyCents),
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = PlexMono),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+        )
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                Icons.Rounded.DeleteOutline,
+                contentDescription = "Eliminar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun InstallmentPaidAction(paid: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable { onToggle(!paid) }
+            .padding(horizontal = 5.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (paid) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+            contentDescription = null,
+            tint = if (paid) Emerald else Amber,
+            modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.width(3.dp))
+        Text(
+            if (paid) "Pagada" else "Pagar",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (paid) Emerald else Amber,
+            maxLines = 1,
+        )
     }
 }
 

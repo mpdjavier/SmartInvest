@@ -92,22 +92,23 @@ fun SalaryScreen(
                 ThinDivider()
                 KeyValueRow("Gasto compartido del mes", Fmt.ars(state.summary?.totalSpendCents ?: 0))
                 KeyValueRow("Cuotas del mes", Fmt.ars(state.summary?.installmentSpendCents ?: 0), valueColor = Amber)
+                val transfer = state.summary?.mainTransfer
                 KeyValueRow(
-                    "Fondo común disponible",
-                    Fmt.ars(state.summary?.fundBalanceCents ?: 0),
-                    valueColor = Sky,
+                    "Deuda pendiente del mes",
+                    Fmt.ars(transfer?.amountCents ?: 0),
+                    valueColor = if (transfer != null) Amber else Emerald,
                 )
                 KeyValueRow(
                     "Aporte neto pendiente",
                     Fmt.ars(state.summary?.totalNetContributionsCents ?: 0),
                     strong = true,
                 )
-                if ((state.summary?.fundBalanceCents ?: 0) > 0) {
+                if (transfer != null) {
                     Spacer(Modifier.height(8.dp))
                     InfoBanner(
-                        "El fondo común ya cubre ${Fmt.ars(state.summary?.fundBalanceCents ?: 0)}. " +
-                            "Podés reducir el colchón si el fondo alcanza para las compras del mes.",
-                        color = Sky,
+                        "Queda pendiente transferir ${Fmt.ars(transfer.amountCents)} de " +
+                            "${transfer.fromName} a ${transfer.toName}.",
+                        color = Amber,
                     )
                 }
             }
@@ -140,7 +141,7 @@ fun SalaryScreen(
             item {
                 InfoBanner(
                     "El gasto del hogar supera el sueldo por ${Fmt.ars(plan?.deficitCents ?: 0)}. " +
-                        "Revisá el fondo común o las cuotas antes de invertir.",
+                        "Revisá las cuotas y los gastos compartidos antes de invertir.",
                     color = Rose,
                 )
             }

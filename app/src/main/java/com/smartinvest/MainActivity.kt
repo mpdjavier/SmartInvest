@@ -10,8 +10,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +22,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.smartinvest.data.importer.ReceiptInbox
 import com.smartinvest.data.widget.WidgetRefresher
+import com.smartinvest.domain.model.ThemeMode
+import com.smartinvest.domain.model.ThemeStyle
 import com.smartinvest.domain.repository.SettingsRepository
 import com.smartinvest.notification.NotificationHelper
 import com.smartinvest.ui.navigation.SmartInvestNavHost
@@ -43,6 +47,10 @@ class MainActivity : ComponentActivity() {
 
     private var lastHideAmounts: Boolean? = null
 
+    /** Live appearance preferences, updated from DataStore and passed to Compose. */
+    private var themeMode by mutableStateOf(ThemeMode.DARK)
+    private var themeStyle by mutableStateOf(ThemeStyle.TERMINAL)
+
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -61,7 +69,25 @@ class MainActivity : ComponentActivity() {
         handleSharedIntent(intent)
 
         setContent {
-            SmartInvestTheme {
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            LaunchedEffect(darkTheme) {
+                val statusBar = if (darkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                val navigationBar = if (darkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = statusBar, navigationBarStyle = navigationBar)
+            }
+            SmartInvestTheme(themeMode = themeMode, themeStyle = themeStyle) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     SmartInvestNavHost(
                         sharedReceiptPath = sharedReceiptPath,
@@ -83,6 +109,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             settingsRepository.settings.collect { settings ->
                 MoneyVisibility.update(settings.hideAmounts)
+                themeMode = settings.themeMode
+                themeStyle = settings.themeStyle
                 val previous = lastHideAmounts
                 if (previous != null && previous != settings.hideAmounts) {
                     // The widget is a RemoteViews surface, so refresh it to apply the mask.

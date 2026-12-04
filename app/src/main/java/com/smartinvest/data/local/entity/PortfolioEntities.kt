@@ -52,6 +52,8 @@ data class HoldingEntity(
     @ColumnInfo(defaultValue = "1") val settlementDays: Int = 1,
     /** Serialized [com.smartinvest.domain.model.SovereignBondProfile] for sovereign bonds. */
     @ColumnInfo(defaultValue = "''") val bondProfileJson: String = "",
+    /** Remunerated account that projects the principal forward every day with its TNA. */
+    @ColumnInfo(defaultValue = "0") val autoCompoundDaily: Boolean = false,
 )
 
 @Entity(

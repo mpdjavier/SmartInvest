@@ -112,6 +112,10 @@ object PortfolioReconciliationEngine {
         """^\[ajuste manual(?::\s*(\d{2}/\d{2}/\d{4}))?\]$""",
         RegexOption.IGNORE_CASE,
     )
+    private val REMUNERATED_CAP_REGEX = Regex(
+        """^\[tope remunerado:\s*(\d+)\]$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val PAREN_TAG_REGEX = Regex("""\(([^)]+)\)""")
     private val LINE_REGEX = Regex(
         "^\\s*(?:[-·*•]\\s*)?([A-Za-z0-9._-]+)(?:\\s*\\(([^)]+)\\))?\\s+(?:US\\$|\\$)?\\s*([\\d.,]+)\\s*(ARS|USD|U\\\$S|US\\$|\\$|PESOS|DOLARES|DÓLARES)?\\s*$",
@@ -177,6 +181,33 @@ S30N6 (IEB) 3820184.88 ARS
         return if (cleaned.isEmpty()) tag else "$cleaned\n$tag"
     }
 
+    /** Maximum balance (in native cents) that earns TNA on a remunerated account, or 0 for no cap. */
+    fun remuneratedCapCents(holding: Holding): Long =
+        remuneratedCapCents(holding.notes)
+
+    fun remuneratedCapCents(notes: String): Long {
+        for (line in notes.lineSequence()) {
+            val match = REMUNERATED_CAP_REGEX.matchEntire(line.trim()) ?: continue
+            val raw = match.groupValues.getOrNull(1).orEmpty()
+            raw.toLongOrNull()?.takeIf { it > 0L }?.let { return it }
+        }
+        return 0L
+    }
+
+    fun withRemuneratedCap(
+        notes: String,
+        capCents: Long,
+    ): String {
+        val cleaned = notes.lineSequence()
+            .map { it.trimEnd() }
+            .filterNot { REMUNERATED_CAP_REGEX.matches(it.trim()) }
+            .joinToString("\n")
+            .trim()
+        if (capCents <= 0L) return cleaned
+        val tag = "[tope remunerado: $capCents]"
+        return if (cleaned.isEmpty()) tag else "$cleaned\n$tag"
+    }
+
     /**
      * Extracts a short account/broker tag such as `GALICIA` or `IEB` from a holding's
      * name or notes, ignoring movement log lines and manual-lock markers.
@@ -192,6 +223,7 @@ S30N6 (IEB) 3820184.88 ARS
             .firstOrNull { line ->
                 line.isNotEmpty() &&
                     !MANUAL_LOCK_REGEX.matches(line) &&
+                    !REMUNERATED_CAP_REGEX.matches(line) &&
                     BrokerMovementImporter.parseMovementNotes(line).isEmpty() &&
                     line.length <= 24
             }
@@ -519,7 +551,11 @@ S30N6 (IEB) 3820184.88 ARS
             val locked = isManualValuationLocked(holding)
             val manualDate = manualValuationDate(holding)
 
-            val manualNative = holding.currentValueCents
+            val manualNative = if (holding.autoCompoundDaily) {
+                PortfolioValuationEngine.autoCompoundedValueCents(holding, java.time.LocalDate.now())
+            } else {
+                holding.currentValueCents
+            }
             val manualArs = if (holding.currency == CurrencyCode.ARS) {
                 manualNative
             } else {

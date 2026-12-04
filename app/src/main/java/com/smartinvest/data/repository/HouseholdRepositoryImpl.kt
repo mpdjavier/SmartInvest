@@ -178,6 +178,67 @@ class HouseholdRepositoryImpl @Inject constructor(
             .mapEach { it.toDomain() }
             .flowOn(io)
 
+    /**
+     * Every shared expense occurrence that has already impacted (up to the current
+     * month), including past installments. Future card installments are excluded
+     * because they are not debt yet, and the running statement keeps its pending-close
+     * flag so the accumulated total follows the same policy as the monthly card.
+     */
+    override fun observeAllMonthlyExpenses(): Flow<List<MonthlyExpenseItem>> =
+        combine(
+            expenseDao.observeAll(),
+            expenseDao.observeAllInstallmentRows(),
+            cardDao.observeAll(),
+        ) { expenseRows, installmentRows, cardRows ->
+            val today = DateUtils.today()
+            val currentMonth = YearMonth.from(today)
+            val cardsById = cardRows.associateBy { it.id }
+
+            val cashItems = expenseRows
+                .filter { it.paymentMethod != ExpensePaymentMethod.CREDIT }
+                .filter { YearMonth.parse(it.month) <= currentMonth }
+                .map { row ->
+                    val month = YearMonth.parse(row.month)
+                    row.toMonthlyItem(
+                        month = month,
+                        isStatementPayment = isCardStatementPayment(
+                            description = row.description,
+                            paymentMethod = row.paymentMethod,
+                            cards = cardRows,
+                        ),
+                    )
+                }
+
+            val installmentItems = installmentRows
+                .filter { YearMonth.parse(it.dueMonth) <= currentMonth }
+                .map { row ->
+                    val dueMonth = YearMonth.parse(row.dueMonth)
+                    val card = row.creditCardId?.let(cardsById::get)
+                    val closingDate = card?.let { CardCycleResolver.closingDate(dueMonth, it.closingDay) }
+                    val pendingClose = dueMonth == currentMonth &&
+                        closingDate != null &&
+                        today.isBefore(closingDate)
+                    row.toMonthlyItem(
+                        cardClosingDate = closingDate,
+                        pendingClose = pendingClose,
+                    )
+                }
+
+            (cashItems + installmentItems)
+                .distinctBy { it.expenseId to it.installmentId }
+                .sortedWith(compareByDescending<MonthlyExpenseItem> { it.date }.thenByDescending { it.expenseId })
+        }.flowOn(io)
+
+    override fun observeAllFundMovements(): Flow<List<FundMovement>> =
+        fundDao.observeAll()
+            .mapEach { it.toDomain() }
+            .flowOn(io)
+
+    override fun observeAllSettlements(): Flow<List<RegisteredSettlement>> =
+        settlementDao.observeAll()
+            .mapEach { it.toDomain() }
+            .flowOn(io)
+
     override fun observeFundBalance(): Flow<Long> = fundDao.observeBalance().flowOn(io)
 
     override suspend fun currentFundBalance(): Long = withContext(io) { fundDao.currentBalance() }

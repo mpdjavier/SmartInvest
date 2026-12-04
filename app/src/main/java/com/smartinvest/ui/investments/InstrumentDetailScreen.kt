@@ -199,7 +199,7 @@ class InstrumentDetailViewModel @Inject constructor(
             )
         }
 
-        MarketPresets.all.forEach { preset ->
+        MarketPresets.all.filter { it.marketKey.isNotBlank() }.forEach { preset ->
             val existing = result[preset.marketKey]
             if (existing == null) {
                 result[preset.marketKey] = TrackedInstrumentOption(

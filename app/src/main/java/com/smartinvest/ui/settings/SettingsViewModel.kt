@@ -292,6 +292,16 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun resetToStartingPoint() {
+        viewModelScope.launch {
+            runCatching { backupManager.resetToStartingPoint() }
+                .onSuccess {
+                    message.value = "Punto de partida restaurado: gastos, saldos y tenencias cargados; deuda en cero."
+                }
+                .onFailure { message.value = it.message ?: "No se pudo restaurar el punto de partida" }
+        }
+    }
+
     fun syncBrokerMovements() {
         viewModelScope.launch {
             runCatching { backupManager.syncExportedBrokerHoldings() }

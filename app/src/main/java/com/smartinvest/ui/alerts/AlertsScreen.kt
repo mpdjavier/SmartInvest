@@ -112,7 +112,7 @@ fun AlertsScreen(
                     onClick = { viewModel.setFilter(null) },
                     label = { Text("Todas") },
                 )
-                AlertType.entries.forEach { type ->
+                AlertType.entries.filterNot { it == AlertType.FUND_LOW }.forEach { type ->
                     FilterChip(
                         selected = state.filter == type,
                         onClick = { viewModel.setFilter(type) },

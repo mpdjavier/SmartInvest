@@ -39,4 +39,6 @@ data class ExpenseRecordRow(
     val installmentCount: Int?,
     val installmentPaid: Boolean?,
     val scope: String,
+    val isRecurring: Boolean,
+    val recurrenceMonths: Int,
 )
