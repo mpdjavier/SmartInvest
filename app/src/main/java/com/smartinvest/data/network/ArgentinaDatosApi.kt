@@ -5,11 +5,10 @@ import kotlinx.serialization.Serializable
 import retrofit2.http.GET
 
 /**
- * ArgentinaDatos exposes free JSON series that we use as an alternative source
- * when the live quotes fail or when a historical reading is needed:
+ * ArgentinaDatos exposes free JSON series used for the carry semaphore:
  *
  * - Country risk (daily series) → level and 30-day change.
- * - MEP, wholesale and blue dollar series → current gap, 14-day gap and blue gap.
+ * - MEP, wholesale, blue and official dollar series → current gap, 14-day gap and blue gap.
  * - 30-day fixed-term rates (BCRA) → short peso TEM for the carry cushion.
  */
 @Serializable

@@ -1,9 +1,9 @@
 package com.smartinvest.di
 
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import com.smartinvest.BuildConfig
 import com.smartinvest.data.network.ArgentinaDatosService
 import com.smartinvest.data.network.DolarApiService
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn

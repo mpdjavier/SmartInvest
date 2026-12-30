@@ -1,57 +1,38 @@
 package com.smartinvest.domain.importer
 
-/** Detects the report family and dispatches to the matching pure parser. */
+/**
+ * Detects and parses Argentine broker account statements (IEB+ and Eco Valores).
+ */
 object StatementParser {
 
-    fun detectSource(text: String, fileName: String = ""): StatementSource? {
-        val normalized = StatementParsing.normalize(text)
-        val compact = StatementParsing.compact(text)
-        val name = StatementParsing.normalize(fileName)
-        val compactName = name.filter { it.isLetterOrDigit() }
+    fun detectSource(fileName: String, rawText: String): StatementSource {
+        val normText = StatementParsing.normalize(rawText)
+        val normName = StatementParsing.normalize(fileName)
         return when {
-            // Credit card statements share the "Resumen / Tarjeta de crédito /
-            // Detalle del consumo" shape for both Visa and Mastercard.
-            normalized.contains("detalle del consumo") ||
-                normalized.contains("resumen de tarjeta de credito") ||
-                (normalized.contains("tarjeta credito") && normalized.contains("total a pagar")) ->
-                StatementSource.CREDIT_CARD
-            // Broker reports have unmistakable section headers.
-            normalized.contains("movimientos por especie") ||
-                normalized.contains("detalle de comisiones") -> StatementSource.IEB
-            normalized.contains("ssmf") && normalized.contains("lrsm") -> StatementSource.ECO_VALORES
-            // Mercado Pago must win over the generic "Resumen de Cuenta / Comitente"
-            // combination because its USD section also shows a Comitente number.
-            compact.contains("mercadopago") ||
-                normalized.contains("mercado libre s.r.l") ||
-                normalized.contains("resumen de cuenta en pesos") -> StatementSource.MERCADO_PAGO
-            normalized.contains("banco galicia") ||
-                normalized.contains("caja ahorro pesos") -> StatementSource.GALICIA
-            compactName.contains("resumen") &&
-                (compactName.contains("visa") || compactName.contains("master") ||
-                    compactName.contains("tarjeta")) -> StatementSource.CREDIT_CARD
-            name.contains("ieb") -> StatementSource.IEB
-            name.contains("eco") -> StatementSource.ECO_VALORES
-            name.contains("mercado") -> StatementSource.MERCADO_PAGO
-            name.contains("galicia") -> StatementSource.GALICIA
-            else -> null
+            normText.contains("movimientos por especie") ||
+                normText.contains("resumen de cuenta") && normText.contains("invertir en bolsa") ||
+                normText.contains("posicion al ") && normText.contains("comitente:") ||
+                normName.contains("ieb") -> StatementSource.IEB
+
+            normText.contains("ssmf") ||
+                normText.contains("lrsm") ||
+                normText.contains("eco valores") ||
+                normText.contains("adcap") && normText.contains("comitente") ||
+                normName.contains("eco") -> StatementSource.ECO_VALORES
+
+            else -> StatementSource.UNKNOWN
         }
     }
 
-    fun parse(text: String, fileName: String, source: StatementSource): ParsedStatement =
-        when (source) {
-            StatementSource.MERCADO_PAGO -> MercadoPagoStatementParser.parse(text, fileName)
-            StatementSource.IEB -> IebStatementParser.parse(text, fileName)
-            StatementSource.ECO_VALORES -> EcoValoresStatementParser.parse(text, fileName)
-            StatementSource.CREDIT_CARD -> CreditCardStatementParser.parse(text, fileName)
-            StatementSource.GALICIA -> ParsedStatement(
-                source = StatementSource.GALICIA,
-                fileName = fileName,
-                errors = listOf("El reporte de Galicia se lee como planilla XLSX."),
-            )
-            StatementSource.UNKNOWN -> ParsedStatement(
-                source = StatementSource.UNKNOWN,
-                fileName = fileName,
-                errors = listOf("No pude reconocer el formato del reporte."),
-            )
-        }
+    fun parse(file: StatementFile): ParsedStatement = when (detectSource(file.fileName, file.text)) {
+        StatementSource.IEB -> IebStatementParser.parse(file.text, file.fileName)
+        StatementSource.ECO_VALORES -> EcoValoresStatementParser.parse(file.text, file.fileName)
+        else -> ParsedStatement(
+            source = StatementSource.UNKNOWN,
+            fileName = file.fileName,
+            errors = listOf(
+                "No reconocí el formato de \"${file.fileName}\". Soportado: resúmenes PDF de IEB+ y Eco Valores, o planillas .xlsx / .xls / .csv.",
+            ),
+        )
+    }
 }

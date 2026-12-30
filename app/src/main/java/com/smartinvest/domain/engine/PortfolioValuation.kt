@@ -1,427 +1,401 @@
 package com.smartinvest.domain.engine
 
-import com.smartinvest.core.time.DateUtils
 import com.smartinvest.domain.model.AssetType
+import com.smartinvest.domain.model.AssetTypeBreakdown
+import com.smartinvest.domain.model.BrokerBreakdown
+import com.smartinvest.domain.model.BrokerOperation
 import com.smartinvest.domain.model.CurrencyCode
 import com.smartinvest.domain.model.FxRate
 import com.smartinvest.domain.model.Holding
 import com.smartinvest.domain.model.HoldingValuation
 import com.smartinvest.domain.model.InstrumentQuote
-import com.smartinvest.domain.model.MarketSource
+import com.smartinvest.domain.model.ManualPosition
+import com.smartinvest.domain.model.PortfolioStats
 import com.smartinvest.domain.model.PortfolioValuation
-import com.smartinvest.domain.model.Wallet
-import com.smartinvest.domain.model.WalletValuation
-import com.smartinvest.domain.model.effectiveTnaPercent
-import com.smartinvest.domain.model.isHoldToMaturityBond
+import com.smartinvest.domain.model.StoredBrokerMovement
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.temporal.ChronoUnit
-import kotlin.math.min
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-object InterestCalculator {
-
-    /** Only the balance up to the remunerated cap earns interest. 0 = no cap. */
-    fun remuneratedBalance(balanceCents: Long, capCents: Long): Long {
-        if (balanceCents <= 0) return 0
-        return if (capCents > 0) min(balanceCents, capCents) else balanceCents
-    }
-
-    fun dailyInterestCents(balanceCents: Long, tnaPercent: Double, capCents: Long = 0): Long {
-        if (tnaPercent <= 0.0) return 0
-        val base = remuneratedBalance(balanceCents, capCents)
-        if (base <= 0) return 0
-        return (base * tnaPercent / 100.0 / 365.0).roundToLong()
-    }
-
-    fun monthlyProjectionCents(dailyInterestCents: Long): Long = dailyInterestCents * 30L
-}
-
 object PortfolioValuationEngine {
 
-    /**
-     * CEDEARs (e.g. SPY) represent foreign equities and sovereign bonds (e.g. AO27 / AO27D)
-     * maintain their value in USD even when quoted or held in ARS, so they count in the
-     * dollar exposure bucket for the 60/40 rebalance.
-     */
-    fun isDollarExposure(holding: Holding): Boolean =
-        holding.currency == CurrencyCode.USD ||
-            holding.assetType == AssetType.CEDEAR ||
-            holding.assetType == AssetType.BOND ||
-            holding.assetType == AssetType.SOVEREIGN_BOND ||
-            holding.assetType == AssetType.DOLAR_MEP ||
-            holding.symbol.trim().uppercase().endsWith("USD") ||
-            holding.marketKey.trim().equals("cafci:1522:4557", ignoreCase = true)
+    private const val MAX_QUOTE_AGE_DAYS = 45L
+    private const val DAYS_PER_MONTH = 30.4375
 
-    fun mepRate(rates: List<FxRate>, fallback: Double): Pair<Double, Boolean> {
-        val mep = rates.firstOrNull { it.house == "bolsa" }
-            ?: rates.firstOrNull { it.house == "mep" }
-            ?: rates.firstOrNull { it.house == "blue" }
-        val rate = mep?.sell?.takeIf { it > 0.0 } ?: fallback.takeIf { it > 0.0 } ?: 1.0
-        val estimated = mep == null || mep.sell <= 0.0
-        return rate to estimated
-    }
-
-    /**
-     * Projects a remunerated-account principal forward with daily compounding.
-     *
-     * [principalCents] is the balance loaded on [anchorDate] and [tnaPercent] the
-     * annual nominal rate. No database writes are needed: the projected balance is
-     * derived on every read, so the account grows every day and re-anchors only
-     * when the user updates the principal.
-     */
-    fun compoundedValueCents(
-        principalCents: Long,
-        tnaPercent: Double,
-        anchorDate: LocalDate?,
-        asOf: LocalDate,
-        capCents: Long = 0L,
-    ): Long {
-        if (principalCents <= 0L || tnaPercent <= 0.0 || anchorDate == null) return principalCents
-        val days = ChronoUnit.DAYS.between(anchorDate, asOf).coerceAtLeast(0L)
-        if (days == 0L) return principalCents
-        val dailyRate = tnaPercent / 100.0 / 365.0
-        if (capCents <= 0L) {
-            val factor = (1.0 + dailyRate).pow(days.toDouble())
-            return (principalCents * factor).roundToLong()
-        }
-        if (principalCents >= capCents) {
-            val interest = (capCents * dailyRate * days.toDouble()).roundToLong()
-            return principalCents + interest
-        }
-        var current = principalCents.toDouble()
-        val cap = capCents.toDouble()
-        for (d in 0 until days.toInt().coerceAtMost(3650)) {
-            val base = min(current, cap)
-            current += base * dailyRate
-        }
-        return current.roundToLong()
-    }
-
-    /** Projected value of a remunerated holding on [asOf]. */
-    fun autoCompoundedValueCents(holding: Holding, asOf: LocalDate): Long {
-        if (!holding.autoCompoundDaily || holding.marketKey.isNotBlank()) return holding.currentValueCents
-        val tna = holding.tnaPercent ?: 0.0
-        val cap = PortfolioReconciliationEngine.remuneratedCapCents(holding)
-        return compoundedValueCents(
-            principalCents = holding.currentValueCents,
-            tnaPercent = tna,
-            anchorDate = PortfolioReconciliationEngine.manualValuationDate(holding) ?: asOf,
-            asOf = asOf,
-            capCents = cap,
-        )
+    fun mepRate(fxRates: List<FxRate>, fallback: Double = 1000.0): Pair<Double, Boolean> {
+        val mep = fxRates.firstOrNull { it.house.equals("bolsa", ignoreCase = true) }
+            ?: fxRates.firstOrNull { it.house.equals("mep", ignoreCase = true) }
+            ?: fxRates.firstOrNull { it.house.equals("blue", ignoreCase = true) }
+        val value = mep?.mid?.takeIf { it > 0.0 }
+        return if (value != null) value to false else fallback to true
     }
 
     fun calculate(
-        wallets: List<Wallet>,
-        holdings: List<Holding>,
+        movements: List<StoredBrokerMovement>,
         fxRates: List<FxRate>,
-        fallbackMepRate: Double,
-        quotes: List<InstrumentQuote> = emptyList(),
-        today: LocalDate = DateUtils.today(),
+        fallbackMepRate: Double = 1000.0,
+        allQuotes: List<InstrumentQuote> = emptyList(),
+        today: LocalDate = LocalDate.now(),
+        manualPositions: List<ManualPosition> = emptyList(),
     ): PortfolioValuation {
-        val (mep, estimated) = mepRate(fxRates, fallbackMepRate)
-        val activeWallets = wallets.filter { it.isActive }
-        val effectiveToday = if (
-            quotes.isNotEmpty() &&
-            activeWallets.none { it.balanceCents > 0L && it.effectiveTnaPercent(holdings) > 0.0 } &&
-            holdings.none { (it.tnaPercent ?: 0.0) > 0.0 } &&
-            quotes.none { YearMonth.from(it.date) == YearMonth.from(today) }
-        ) {
-            quotes.maxOf { it.date }
-        } else {
-            today
-        }
+        val (mep, isMepEstimated) = mepRate(fxRates, fallbackMepRate)
+        val derived = HoldingsEngine.derive(movements, allQuotes)
+        val manualHoldings = manualPositions.map { ManualPositionEngine.toHolding(it, mep) }
+        val allHoldings = derived.holdings + manualHoldings
 
-        val sanitizedHoldings = holdings.map { holding ->
-            val manualDate = PortfolioReconciliationEngine.manualValuationDate(holding)
-            val series = quotesFor(holding, quotes).filter { !it.date.isAfter(today) }
-            val latestQuote = series.lastOrNull()?.takeIf {
-                ChronoUnit.DAYS.between(it.date, effectiveToday) <= 45L &&
-                    (manualDate == null || it.date.isAfter(manualDate))
+        val sanitizedQuotesByMarket: Map<String, List<InstrumentQuote>> = allQuotes
+            .groupBy { it.marketKey }
+            .mapValues { (_, series) -> sanitizeQuoteSeries(series) }
+            .filterValues { it.isNotEmpty() }
+
+        val latestQuotesByMarket: Map<String, InstrumentQuote> = sanitizedQuotesByMarket
+            .mapValues { (_, series) -> series.last() }
+
+        var totalArs = 0L
+        var totalCostArs = 0L
+        var arsExposure = 0L
+        var usdExposureArs = 0L
+        var totalUnrealizedArs = 0L
+
+        val rawValuations = allHoldings.map { holding ->
+            val marketSeries = holding.marketKey.takeIf { it.isNotBlank() }?.let { sanitizedQuotesByMarket[it] }.orEmpty()
+            val quote = marketSeries.lastOrNull()
+            val tna7d = if (holding.assetType == AssetType.CASH_USD) null else calculateTna7d(marketSeries)
+            val effectivePrice = when {
+                holding.assetType == AssetType.CASH_USD -> 1.0
+                quote != null && quote.price > 0.0 -> quote.price
+                holding.fallbackPrice != null && holding.fallbackPrice > 0.0 -> holding.fallbackPrice
+                else -> null
             }
-            if (
-                !holding.isWallet &&
-                holding.assetType != AssetType.FCI &&
-                holding.quantity > 0.0 &&
-                latestQuote != null &&
-                latestQuote.price > 0.0
-            ) {
-                val expectedCents = holding.valueCentsFor(latestQuote.price)
-                if (isCorruptedValuation(holding.currentValueCents, expectedCents)) {
-                    holding.copy(currentValueCents = expectedCents)
-                } else {
-                    holding
+            val effectivePriceDate = when {
+                holding.assetType == AssetType.CASH_USD -> today
+                quote != null -> quote.date
+                else -> holding.fallbackPriceDate
+            }
+            val isQuoteStale = holding.assetType != AssetType.CASH_USD &&
+                effectivePriceDate != null &&
+                ChronoUnit.DAYS.between(effectivePriceDate, today) > MAX_QUOTE_AGE_DAYS
+
+            val valueNativeCents: Long = when {
+                holding.assetType == AssetType.CASH_USD -> (holding.quantity * 100.0).roundToLong()
+                holding.quantity > 0.0 && effectivePrice != null && effectivePrice > 0.0 -> {
+                    val units = holding.quantity / holding.quoteUnit.factor
+                    (units * effectivePrice * 100.0).roundToLong()
                 }
-            } else {
-                holding
+                else -> holding.costCents
             }
-        }
 
-        val currentMonth = YearMonth.from(effectiveToday)
-        val breakdown = DailyInterestEngine.build(
-            month = currentMonth,
-            wallets = wallets,
-            holdings = sanitizedHoldings,
-            fxRates = fxRates,
-            quotes = quotes,
-            fallbackMepRate = fallbackMepRate,
-            today = effectiveToday,
-        )
-        val latestDay = breakdown.days.firstOrNull { it.date == effectiveToday }
-            ?: breakdown.days.firstOrNull()
-        val lineBySourceId = latestDay?.lines
-            ?.groupBy { it.sourceId }
-            ?.mapValues { (_, items) -> items.sumOf { it.dailyArsCents } }
-            .orEmpty()
-
-        // Monthly interest uses the average across the historical days the user has
-        // (up to the last 3 months / trailing 30+ days with data), not just the 1-2
-        // elapsed days of the current calendar month.
-        val historicalMonths = listOf(
-            currentMonth.minusMonths(2),
-            currentMonth.minusMonths(1),
-        ).filter { m -> quotes.any { YearMonth.from(it.date) == m } }
-        val averageDailyForMonthly = if (historicalMonths.isNotEmpty()) {
-            val historicalDays = historicalMonths.flatMap { m ->
-                DailyInterestEngine.build(
-                    month = m,
-                    wallets = wallets,
-                    holdings = sanitizedHoldings,
-                    fxRates = fxRates,
-                    quotes = quotes,
-                    fallbackMepRate = fallbackMepRate,
-                    today = effectiveToday,
-                ).days
-            } + breakdown.days
-            val trailingDays = historicalDays
-                .distinctBy { it.date }
-                .sortedBy { it.date }
-                .takeLast(30)
-            if (trailingDays.isEmpty()) {
-                breakdown.averageDailyArsCents
+            val valueArsCents = toArsCents(valueNativeCents, holding.currency, mep)
+            val valueUsdCents = toUsdCents(valueNativeCents, holding.currency, mep)
+            val costArsCents = toArsCents(holding.costCents, holding.currency, mep)
+            val unrealizedArsCents = valueArsCents - costArsCents
+            val unrealizedPct = if (costArsCents > 0L) {
+                unrealizedArsCents * 100.0 / costArsCents
             } else {
-                (trailingDays.sumOf { it.totalArsCents }.toDouble() / trailingDays.size).roundToLong()
+                0.0
             }
-        } else {
-            breakdown.averageDailyArsCents
-        }
 
-        val walletValuations = activeWallets.map { wallet ->
-            val effectiveTna = wallet.effectiveTnaPercent(sanitizedHoldings)
-            val valueArs = if (wallet.currency == CurrencyCode.ARS) {
-                wallet.balanceCents
-            } else {
-                (wallet.balanceCents * mep).roundToLong()
-            }
-            val remunerated = InterestCalculator.remuneratedBalance(
-                wallet.balanceCents,
-                wallet.remuneratedCapCents,
-            )
-            val dailyArs = lineBySourceId["wallet:${wallet.id}"] ?: 0L
-            WalletValuation(
-                wallet = wallet,
-                valueArsCents = valueArs,
-                remuneratedBalanceCents = remunerated,
-                dailyInterestCents = dailyArs,
-                effectiveTnaPercent = effectiveTna,
-            )
-        }
+            val isUsdExposure = holding.currency == CurrencyCode.USD ||
+                holding.assetType in setOf(AssetType.CEDEAR, AssetType.SOVEREIGN_BOND, AssetType.CASH_USD)
 
-        val holdingValuations = sanitizedHoldings.map { holding ->
-            val finishValuation = if (holding.isHoldToMaturityBond()) {
-                SovereignBondEngine.finishValuationOnDate(
-                    holding = holding,
-                    date = effectiveToday,
-                    mepRate = mep,
-                )
-            } else {
-                null
-            }
-            val manualDate = PortfolioReconciliationEngine.manualValuationDate(holding)
-            // Only closes up to today are valid for the current valuation. A quote dated in
-            // the future must never override the balance loaded for today.
-            val series = quotesFor(holding, quotes).filter { !it.date.isAfter(today) }
-            val latestQuote = series.lastOrNull()?.takeIf {
-                ChronoUnit.DAYS.between(it.date, effectiveToday) <= 45L
-            }
-            val effectiveNativeCents = when {
-                finishValuation != null -> finishValuation.valueNativeCents
-                holding.autoCompoundDaily && holding.marketKey.isBlank() ->
-                    autoCompoundedValueCents(holding, effectiveToday)
-                holding.quantity > 0.0 &&
-                    latestQuote != null &&
-                    latestQuote.price > 0.0 &&
-                    (manualDate == null || latestQuote.date.isAfter(manualDate)) ->
-                    holding.valueCentsFor(latestQuote.price)
-                else -> holding.currentValueCents
-            }
-            val valueArs = when {
-                finishValuation != null -> finishValuation.valueArsCents
-                holding.currency == CurrencyCode.ARS -> effectiveNativeCents
-                else -> (effectiveNativeCents * mep).roundToLong()
-            }
-            val dailyArs = lineBySourceId["holding:${holding.id}"]
-                ?: finishValuation?.dailyInterestArsCents
-                ?: 0L
+            totalArs += valueArsCents
+            totalCostArs += costArsCents
+            totalUnrealizedArs += unrealizedArsCents
+            if (isUsdExposure) usdExposureArs += valueArsCents else arsExposure += valueArsCents
+
             HoldingValuation(
-                holding = holding.copy(currentValueCents = effectiveNativeCents),
-                valueArsCents = valueArs,
-                dailyInterestCents = dailyArs,
+                holding = holding,
+                valueArsCents = valueArsCents,
+                valueUsdCents = valueUsdCents,
+                costArsCents = costArsCents,
+                unrealizedGainArsCents = unrealizedArsCents,
+                unrealizedGainPercent = unrealizedPct,
+                weightPercent = 0.0,
+                latestQuote = quote,
+                effectivePrice = effectivePrice,
+                isQuoteStale = isQuoteStale,
+                isDollarExposure = isUsdExposure,
+                tna7dPercent = tna7d?.first,
+                tna7dDays = tna7d?.second,
             )
         }
 
-        val arsAssets = activeWallets.filter { it.currency == CurrencyCode.ARS }.sumOf { it.balanceCents } +
-            holdingValuations.filter { !isDollarExposure(it.holding) }.sumOf { it.valueArsCents }
-
-        val usdWalletArs = activeWallets
-            .filter { it.currency == CurrencyCode.USD }
-            .sumOf { (it.balanceCents * mep).roundToLong() }
-        val usdHoldingArs = holdingValuations
-            .filter { isDollarExposure(it.holding) }
-            .sumOf { it.valueArsCents }
-        val usdAssetsArs = usdWalletArs + usdHoldingArs
-
-        val totalArs = arsAssets + usdAssetsArs
-        val totalUsd = if (mep > 0.0) (totalArs / mep).roundToLong() else 0L
-
-        val holdingDailyInterest = holdingValuations.sumOf { it.dailyInterestCents }
-        val dailyInterest = latestDay?.totalArsCents
-            ?: (walletValuations.sumOf { it.dailyInterestCents } + holdingDailyInterest)
-        val monthlyInterest = InterestCalculator.monthlyProjectionCents(averageDailyForMonthly)
-
-        // Wallet FCIs (the Mercado Pago style daily-expense account) are transactional
-        // accounts, not investments: their cost follows the available balance so they
-        // never add a fake unrealized gain/loss to the portfolio.
-        val valueArsByHoldingId = holdingValuations.associate { it.holding.id to it.valueArsCents }
-        val cost = sanitizedHoldings.sumOf { holding ->
-            if (holding.isWallet) {
-                valueArsByHoldingId[holding.id] ?: toArs(holding.currentValueCents, holding.currency, mep)
-            } else {
-                val costNative = if (holding.costCents > 0L) holding.costCents else holding.currentValueCents
-                toArs(costNative, holding.currency, mep)
+        val weightedHoldings = rawValuations
+            .map { hv ->
+                val weight = if (totalArs > 0L) hv.valueArsCents * 100.0 / totalArs else 0.0
+                hv.copy(weightPercent = weight)
             }
-        } + activeWallets.sumOf { it.balanceCents * if (it.currency == CurrencyCode.ARS) 1L else mep.roundToLong() }
+            .sortedByDescending { it.valueArsCents }
+
+        val byBroker = weightedHoldings
+            .groupBy { it.holding.brokerLabel.ifBlank { "Broker" } }
+            .map { (broker, items) ->
+                val ars = items.sumOf { it.valueArsCents }
+                val usd = items.sumOf { it.valueUsdCents }
+                BrokerBreakdown(
+                    brokerLabel = broker,
+                    valueArsCents = ars,
+                    valueUsdCents = usd,
+                    weightPercent = if (totalArs > 0L) ars * 100.0 / totalArs else 0.0,
+                    holdingCount = items.size,
+                )
+            }
+            .sortedByDescending { it.valueArsCents }
+
+        val byAssetType = weightedHoldings
+            .groupBy { it.holding.assetType }
+            .map { (type, items) ->
+                val ars = items.sumOf { it.valueArsCents }
+                val usd = items.sumOf { it.valueUsdCents }
+                AssetTypeBreakdown(
+                    assetType = type,
+                    valueArsCents = ars,
+                    valueUsdCents = usd,
+                    weightPercent = if (totalArs > 0L) ars * 100.0 / totalArs else 0.0,
+                )
+            }
+            .sortedByDescending { it.valueArsCents }
+
+        val manualFlows = manualPositions.mapIndexed { index, position ->
+            val holding = manualHoldings[index]
+            ManualCapitalFlow(
+                date = position.entryDate,
+                costArsCents = toArsCents(holding.costCents, holding.currency, mep),
+            )
+        }
+        val baseStats = computeStats(
+            movements = movements,
+            derived = derived,
+            manualFlows = manualFlows,
+            totalCostArs = totalCostArs,
+            totalUnrealizedArs = totalUnrealizedArs,
+            latestQuotesByMarket = latestQuotesByMarket,
+            mepRate = mep,
+            today = today,
+        )
+        val tnaWeightedSum = weightedHoldings
+            .filter { it.tna7dPercent != null && it.valueArsCents > 0L }
+        val tnaWeightDenom = tnaWeightedSum.sumOf { it.valueArsCents }
+        val portfolioTna7d = if (tnaWeightDenom > 0L) {
+            tnaWeightedSum.sumOf { (it.tna7dPercent ?: 0.0) * it.valueArsCents } / tnaWeightDenom.toDouble()
+        } else {
+            null
+        }
+        val stats = baseStats.copy(portfolioTna7dPercent = portfolioTna7d)
+
+        val totalUsd = arsToUsdCents(totalArs, mep)
+        val usdExposurePct = if (totalArs > 0L) usdExposureArs * 100.0 / totalArs else 0.0
 
         return PortfolioValuation(
             totalArsCents = totalArs,
             totalUsdCents = totalUsd,
-            arsAssetsCents = arsAssets,
-            usdAssetsArsCents = usdAssetsArs,
-            dailyInterestCents = dailyInterest,
-            monthlyInterestCents = monthlyInterest,
-            wallets = walletValuations,
-            holdings = holdingValuations,
+            totalCostArsCents = totalCostArs,
+            arsExposureCents = arsExposure,
+            usdExposureArsCents = usdExposureArs,
+            usdExposurePercent = usdExposurePct,
             mepRate = mep,
-            mepIsEstimated = estimated,
-            totalCostCents = cost,
+            isMepEstimated = isMepEstimated,
+            holdings = weightedHoldings,
+            byBroker = byBroker,
+            byAssetType = byAssetType,
+            stats = stats,
         )
     }
 
-    /**
-     * Latest close-to-close market variation of [holding], in the holding's native cents.
-     *
-     * Returns null when there is no usable pair of quotes, so callers can fall back to TNA.
-     * This is what makes a synced LECAP/bond/FCI contribute to "Interés / día" even if it
-     * has no TNA configured.
-     *
-     * When the holding has no quantity (a common case: the user loads a preset and types
-     * only the current value), the variation is applied proportionally to
-     * [Holding.currentValueCents] instead of returning zero.
-     */
-    fun latestMarketDailyCents(
-        holding: Holding,
-        quotes: List<InstrumentQuote>,
-    ): Long? {
-        if (holding.marketKey.isBlank()) return null
-        val series = quotesFor(holding, quotes)
-        if (series.size < 2) return null
-        val previous = series[series.size - 2]
-        val latest = series.last()
-        if (previous.price <= 0.0 || latest.price <= 0.0) return null
-        val isFci = holding.assetType == AssetType.FCI || holding.source == MarketSource.CAFCI
-        val spanDays = ChronoUnit.DAYS.between(previous.date, latest.date).coerceAtLeast(1L)
-        val prevPrice = if (isFci && spanDays > 1L) {
-            val dailyFactor = (latest.price / previous.price).pow(1.0 / spanDays.toDouble())
-            if (dailyFactor > 0.0) latest.price / dailyFactor else previous.price
-        } else {
-            previous.price
-        }
-        return if (holding.quantity > 0.0) {
-            holding.valueCentsFor(latest.price) - holding.valueCentsFor(prevPrice)
-        } else {
-            if (holding.currentValueCents <= 0L) return null
-            val prevValueCents = (holding.currentValueCents * (prevPrice / latest.price)).roundToLong()
-            holding.currentValueCents - prevValueCents
-        }
-    }
+    private data class ManualCapitalFlow(
+        val date: LocalDate,
+        val costArsCents: Long,
+    )
 
-    /**
-     * Quotes that belong to [holding], sorted oldest first.
-     *
-     * Matches the market key first; when the stored key and the quote key differ in
-     * case/format (or a holding was re-keyed), falls back to the symbol so an existing
-     * quote history is not silently ignored.
-     */
-    fun quotesFor(holding: Holding, quotes: List<InstrumentQuote>): List<InstrumentQuote> {
-        val key = holding.marketKey.trim()
-        val byKey = if (key.isBlank()) {
-            emptyList()
-        } else {
-            quotes.filter { it.marketKey.trim().equals(key, ignoreCase = true) }
+    private fun computeStats(
+        movements: List<StoredBrokerMovement>,
+        derived: DerivedPortfolio,
+        manualFlows: List<ManualCapitalFlow>,
+        totalCostArs: Long,
+        totalUnrealizedArs: Long,
+        latestQuotesByMarket: Map<String, InstrumentQuote>,
+        mepRate: Double,
+        today: LocalDate,
+    ): PortfolioStats {
+        if (movements.isEmpty() && manualFlows.isEmpty()) {
+            return PortfolioStats(periodEnd = today)
         }
-        val matched = if (byKey.isNotEmpty()) {
-            byKey
-        } else {
-            val symbol = holding.symbol.trim()
-            if (symbol.isBlank()) {
-                emptyList()
-            } else {
-                quotes.filter { it.symbol.trim().equals(symbol, ignoreCase = true) }
+
+        val allFlowDates = movements.map { it.date } + manualFlows.map { it.date }
+        val periodStart = allFlowDates.min()
+        val latestMovDate = allFlowDates.max()
+        val latestQuoteDate = latestQuotesByMarket.values
+            .map { it.date }
+            .filter { !it.isBefore(periodStart) && !it.isAfter(today) }
+            .maxOrNull()
+        val periodEnd = listOfNotNull(latestMovDate, latestQuoteDate)
+            .maxOrNull()
+            ?.let { maxOf(it, periodStart) }
+            ?.coerceAtMost(today)
+            ?: today
+
+        val periodDays = ChronoUnit.DAYS.between(periodStart, periodEnd).toInt().coerceAtLeast(1)
+        val periodMonths = periodDays / DAYS_PER_MONTH
+
+        val realizedArs = derived.totalRealizedGainCents
+        val totalGainArs = totalUnrealizedArs + realizedArs
+        val totalGainUsd = arsToUsdCents(totalGainArs, mepRate)
+
+        val totalBuysArs = movements
+            .filter {
+                !BrokerOperation.isOpening(it.operationCode) &&
+                    !BrokerOperation.isDividendOrCoupon(it.operationCode) &&
+                    it.signedAmountCents > 0L
             }
+            .sumOf { toArsCents(it.signedAmountCents, it.currency, mepRate) }
+
+        val totalSellsArs = movements
+            .filter {
+                !BrokerOperation.isDividendOrCoupon(it.operationCode) &&
+                    it.signedAmountCents < 0L
+            }
+            .sumOf { toArsCents(abs(it.signedAmountCents), it.currency, mepRate) }
+        val totalBuysIncludingManual = totalBuysArs + manualFlows.sumOf { it.costArsCents }
+
+        val netInvestedArs = (totalCostArs - realizedArs).coerceAtLeast(0L)
+
+        // Modified Dietz time-weighted average capital over [periodStart, periodEnd].
+        var weightedCapital = 0.0
+        for (mov in movements) {
+            if (BrokerOperation.isDividendOrCoupon(mov.operationCode)) continue
+            val flowArs = toArsCents(mov.signedAmountCents, mov.currency, mepRate).toDouble()
+            val remainingDays = ChronoUnit.DAYS.between(mov.date, periodEnd).coerceAtLeast(0L).toDouble()
+            val weight = if (mov.date == periodStart || BrokerOperation.isOpening(mov.operationCode)) {
+                1.0
+            } else {
+                (remainingDays / periodDays.toDouble()).coerceIn(0.0, 1.0)
+            }
+            weightedCapital += flowArs * weight
         }
-        return sanitizeQuoteSeries(matched.filter { it.price > 0.0 }.sortedBy { it.date })
+        for (flow in manualFlows) {
+            val remainingDays = ChronoUnit.DAYS.between(flow.date, periodEnd).coerceAtLeast(0L).toDouble()
+            val weight = if (flow.date == periodStart) {
+                1.0
+            } else {
+                (remainingDays / periodDays.toDouble()).coerceIn(0.0, 1.0)
+            }
+            weightedCapital += flow.costArsCents.toDouble() * weight
+        }
+        val avgCapitalArs = weightedCapital.roundToLong().coerceAtLeast(
+            (totalCostArs / 2L).coerceAtLeast(1L),
+        )
+
+        val periodReturnRatio = if (avgCapitalArs > 0L) {
+            totalGainArs.toDouble() / avgCapitalArs.toDouble()
+        } else {
+            0.0
+        }
+        val totalReturnPct = periodReturnRatio * 100.0
+
+        // Guard against extreme extrapolation when the user has less than ~15 days of data.
+        val monthsForAverage = if (periodDays >= 15) periodMonths else 1.0
+        val monthlyAvgGainArs = (totalGainArs / monthsForAverage).roundToLong()
+        val monthlyAvgGainUsd = arsToUsdCents(monthlyAvgGainArs, mepRate)
+
+        val monthlyAvgReturnPct = if (periodMonths >= 0.5 && (1.0 + periodReturnRatio) > 0.0) {
+            ((1.0 + periodReturnRatio).pow(1.0 / periodMonths) - 1.0) * 100.0
+        } else {
+            totalReturnPct
+        }
+        val annualizedReturnPct = if ((1.0 + monthlyAvgReturnPct / 100.0) > 0.0) {
+            ((1.0 + monthlyAvgReturnPct / 100.0).pow(12.0) - 1.0) * 100.0
+        } else {
+            0.0
+        }
+
+        return PortfolioStats(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            periodDays = periodDays,
+            periodMonths = periodMonths,
+            totalGainArsCents = totalGainArs,
+            totalGainUsdCents = totalGainUsd,
+            unrealizedGainArsCents = totalUnrealizedArs,
+            realizedGainArsCents = realizedArs,
+            dividendsUsdCents = derived.totalDividendsUsdCents,
+            netInvestedArsCents = netInvestedArs,
+            averageCapitalArsCents = avgCapitalArs,
+            totalReturnPercent = totalReturnPct,
+            monthlyAverageGainArsCents = monthlyAvgGainArs,
+            monthlyAverageGainUsdCents = monthlyAvgGainUsd,
+            monthlyAverageReturnPercent = monthlyAvgReturnPct,
+            annualizedReturnPercent = annualizedReturnPct,
+            totalBuysArsCents = totalBuysIncludingManual,
+            totalSellsArsCents = totalSellsArs,
+            movementCount = movements.size,
+            closedPositions = derived.closedPositions,
+        )
     }
 
+    private fun toArsCents(cents: Long, currency: CurrencyCode, mep: Double): Long =
+        if (currency == CurrencyCode.USD) (cents * mep).roundToLong() else cents
+
+    private fun toUsdCents(cents: Long, currency: CurrencyCode, mep: Double): Long =
+        if (currency == CurrencyCode.USD) cents else arsToUsdCents(cents, mep)
+
+    private fun arsToUsdCents(arsCents: Long, mep: Double): Long =
+        if (mep > 0.0) (arsCents / mep).roundToLong() else 0L
+
     /**
-     * Filters out off-hours scraping glitches (such as `$ 2,30% TEM` mistaken for a price of
-     * `2.30` on `S30N6` when the previous close was `129.08`) that drop >55% or spike >120%
-     * on a single point, while resetting the series when a confirmed CEDEAR split / regime
-     * change occurs across consecutive trading sessions (such as SPY's 3:1 split from
-     * `$ 56.000` on 28/05/2026 to `$ 18.780` on 29/05/2026 and `$ 18.880` on 01/06/2026).
+     * Filters out 1-day off-hours scraping anomalies while handling confirmed splits.
      */
-    internal fun sanitizeQuoteSeries(sorted: List<InstrumentQuote>): List<InstrumentQuote> {
-        val valid = sorted.filter { it.price > 0.0 }
-        if (valid.size < 2) return valid
+    fun sanitizeQuoteSeries(series: List<InstrumentQuote>): List<InstrumentQuote> {
+        val sorted = series.filter { it.price > 0.0 }.sortedBy { it.date }
+        if (sorted.size < 2) return sorted
         val result = mutableListOf<InstrumentQuote>()
-        for (i in valid.indices) {
-            val quote = valid[i]
+        for (i in sorted.indices) {
+            val point = sorted[i]
             val prev = result.lastOrNull()
-            if (prev == null || (quote.price / prev.price) in 0.45..2.20) {
-                result += quote
+            if (prev == null || isPlausiblePriceJump(point.price, prev.price)) {
+                result += point
             } else {
-                val next = valid.getOrNull(i + 1)
-                if (next != null && (next.price / quote.price) in 0.45..2.20) {
+                val next = sorted.getOrNull(i + 1)
+                if (next != null && isPlausiblePriceJump(next.price, point.price)) {
                     result.clear()
-                    result += quote
+                    result += point
                 }
             }
         }
         return result
     }
 
-    /**
-     * Detects when a holding's stored [storedCents] was overwritten by an off-hours
-     * scraping artifact (deviating by more than -55% or +120% from [expectedQuoteCents]).
-     */
-    internal fun isCorruptedValuation(storedCents: Long, expectedQuoteCents: Long): Boolean {
-        if (expectedQuoteCents <= 0L) return false
-        if (storedCents <= 0L) return true
-        val ratio = storedCents.toDouble() / expectedQuoteCents.toDouble()
-        return ratio < 0.45 || ratio > 2.20
+    private fun isPlausiblePriceJump(candidate: Double, reference: Double): Boolean {
+        if (candidate <= 0.0 || reference <= 0.0) return false
+        val ratio = candidate / reference
+        return ratio in 0.45..2.20
     }
 
-    private fun toArs(nativeCents: Long, currency: CurrencyCode, mep: Double): Long =
-        if (currency == CurrencyCode.ARS) nativeCents else (nativeCents * mep).roundToLong()
+    /**
+     * Computes annualized average TNA (%) over the last ~7 calendar days of a sanitized
+     * quote series: `((latest / ref) - 1) * (365 / days) * 100`.
+     *
+     * Picks the quote on or immediately before `latestDate - 7 days` (handling weekends/holidays),
+     * falling back to the earliest available quote within the last 7 days if history is shorter.
+     * Returns `null` if fewer than 2 points exist or the closest reference is older than 21 days.
+     */
+    internal fun calculateTna7d(sanitizedSeries: List<InstrumentQuote>): Pair<Double, Int>? {
+        if (sanitizedSeries.size < 2) return null
+        val latest = sanitizedSeries.last()
+        if (latest.price <= 0.0) return null
+
+        val targetDate = latest.date.minusDays(7)
+        val reference = sanitizedSeries.lastOrNull { !it.date.isAfter(targetDate) }
+            ?: sanitizedSeries.firstOrNull { it.date.isBefore(latest.date) }
+            ?: return null
+
+        if (reference.price <= 0.0) return null
+        val days = ChronoUnit.DAYS.between(reference.date, latest.date).toInt()
+        if (days <= 0 || days > 21) return null
+
+        val directReturn = (latest.price / reference.price) - 1.0
+        val tnaPercent = directReturn * (365.0 / days.toDouble()) * 100.0
+        return tnaPercent to days
+    }
 }

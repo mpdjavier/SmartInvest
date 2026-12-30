@@ -1,130 +1,146 @@
 package com.smartinvest.ui.importer
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.smartinvest.domain.repository.BrokerFilePayload
 import com.smartinvest.domain.repository.ImportRepository
-import com.smartinvest.domain.repository.SplitHomeImportPreview
-import com.smartinvest.domain.repository.SplitHomeImportReport
+import com.smartinvest.domain.repository.InvestmentRepository
+import com.smartinvest.domain.repository.MovementImportPreview
+import com.smartinvest.domain.repository.MovementImportReport
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class ImportUiState(
-    val fileName: String? = null,
     val isLoading: Boolean = false,
-    val isImporting: Boolean = false,
-    val preview: SplitHomeImportPreview? = null,
-    val report: SplitHomeImportReport? = null,
+    val replaceExisting: Boolean = false,
+    val selectedPayloads: List<BrokerFilePayload> = emptyList(),
+    val preview: MovementImportPreview? = null,
+    val report: MovementImportReport? = null,
     val error: String? = null,
-    val duplicateConfirmed: Boolean = false,
-) {
-    val canImport: Boolean
-        get() {
-            val preview = preview ?: return false
-            if (report != null || isLoading) return false
-            if (!preview.parsed.isValid) return false
-            return preview.existingExpenseCount == 0 || duplicateConfirmed
-        }
-}
+    val isSyncingQuotes: Boolean = false,
+)
 
 @HiltViewModel
 class ImportViewModel @Inject constructor(
-    private val repository: ImportRepository,
+    @ApplicationContext private val context: Context,
+    private val importRepository: ImportRepository,
+    private val investmentRepository: InvestmentRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ImportUiState())
     val uiState: StateFlow<ImportUiState> = _uiState.asStateFlow()
 
-    private var pendingBytes: ByteArray? = null
-
-    fun onFilePicked(fileName: String, bytes: ByteArray) {
-        if (bytes.isEmpty()) {
-            _uiState.update { it.copy(error = "El archivo está vacío.", isLoading = false) }
-            return
-        }
-        if (bytes.size > MAX_FILE_BYTES) {
-            _uiState.update { it.copy(error = "El archivo supera los 10 MB.", isLoading = false) }
-            return
-        }
-        if (bytes.size < 2 || bytes[0] != 'P'.code.toByte() || bytes[1] != 'K'.code.toByte()) {
-            _uiState.update {
-                it.copy(error = "Ese archivo no es un .xlsx. Elegí el reporte exportado por SplitHome.")
+    fun onFilesSelected(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null, report = null) }
+            try {
+                val payloads = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri -> readPayload(uri) }
+                }
+                if (payloads.isEmpty()) {
+                    _uiState.update {
+                        it.copy(isLoading = false, error = "No pude leer los archivos seleccionados.")
+                    }
+                    return@launch
+                }
+                val replace = _uiState.value.replaceExisting
+                val preview = importRepository.previewMovements(payloads, replaceExisting = replace)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        selectedPayloads = payloads,
+                        preview = preview,
+                        error = null,
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, error = e.message ?: "Error al analizar archivos.")
+                }
             }
-            return
         }
+    }
 
-        pendingBytes = bytes
+    fun setReplaceExisting(replace: Boolean) {
+        _uiState.update { it.copy(replaceExisting = replace) }
+        val payloads = _uiState.value.selectedPayloads
+        if (payloads.isNotEmpty()) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoading = true) }
+                val preview = runCatching {
+                    importRepository.previewMovements(payloads, replaceExisting = replace)
+                }.getOrNull()
+                _uiState.update { it.copy(isLoading = false, preview = preview) }
+            }
+        }
+    }
+
+    fun confirmImport() {
+        val currentPreview = _uiState.value.preview ?: return
+        val replace = _uiState.value.replaceExisting
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            try {
+                val report = importRepository.importMovements(currentPreview, replaceExisting = replace)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        preview = null,
+                        selectedPayloads = emptyList(),
+                        report = report,
+                        isSyncingQuotes = true,
+                    )
+                }
+                // Refresh live quotes and FX immediately after import.
+                runCatching { investmentRepository.refreshDollarRates() }
+                runCatching { investmentRepository.syncMarketQuotes() }
+                _uiState.update { it.copy(isSyncingQuotes = false) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isSyncingQuotes = false,
+                        error = e.message ?: "Error al guardar movimientos.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPreview() {
         _uiState.update {
-            it.copy(
-                fileName = fileName,
-                isLoading = true,
-                isImporting = false,
-                error = null,
-                preview = null,
-                report = null,
-                duplicateConfirmed = false,
-            )
+            it.copy(selectedPayloads = emptyList(), preview = null, report = null, error = null)
         }
+    }
 
-        viewModelScope.launch {
-            runCatching { repository.previewSplitHome(bytes) }
-                .onSuccess { preview ->
-                    _uiState.update { it.copy(preview = preview, isLoading = false) }
-                }
-                .onFailure { error ->
-                    pendingBytes = null
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = error.message ?: "No pude leer el archivo.",
-                        )
+    private fun readPayload(uri: Uri): BrokerFilePayload? {
+        val name = resolveFileName(uri)
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        return BrokerFilePayload(fileName = name, bytes = bytes)
+    }
+
+    private fun resolveFileName(uri: Uri): String {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { return it }
                     }
                 }
-        }
-    }
-
-    fun setDuplicateConfirmed(value: Boolean) {
-        _uiState.update { it.copy(duplicateConfirmed = value) }
-    }
-
-    fun importNow() {
-        val bytes = pendingBytes ?: return
-        val state = _uiState.value
-        if (!state.canImport) return
-
-        _uiState.update { it.copy(isLoading = true, isImporting = true, error = null) }
-        viewModelScope.launch {
-            runCatching { repository.importSplitHome(bytes) }
-                .onSuccess { report ->
-                    pendingBytes = null
-                    _uiState.update { it.copy(report = report, isLoading = false, isImporting = false) }
-                }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isImporting = false,
-                            error = error.message ?: "No pude importar los datos.",
-                        )
-                    }
-                }
-        }
-    }
-
-    fun reset() {
-        pendingBytes = null
-        _uiState.value = ImportUiState()
-    }
-
-    fun fileError(message: String) {
-        _uiState.update { it.copy(error = message, isLoading = false) }
-    }
-
-    private companion object {
-        const val MAX_FILE_BYTES = 10 * 1024 * 1024
+            }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "resumen"
     }
 }

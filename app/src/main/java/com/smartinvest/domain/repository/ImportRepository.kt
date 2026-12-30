@@ -1,37 +1,55 @@
 package com.smartinvest.domain.repository
 
-import com.smartinvest.domain.importer.SplitHomeParseResult
-import com.smartinvest.domain.importer.StatementFile
-import com.smartinvest.domain.importer.StatementImportPreview
-import com.smartinvest.domain.importer.StatementImportReport
+import com.smartinvest.domain.importer.StatementFxHint
+import com.smartinvest.domain.importer.StatementQuote
+import com.smartinvest.domain.model.StoredBrokerMovement
 
-data class SplitHomeImportPreview(
-    val parsed: SplitHomeParseResult,
-    val existingExpenseCount: Int,
-    val newCategories: List<String>,
+data class BrokerFilePayload(
+    val fileName: String,
+    val bytes: ByteArray,
 )
 
-data class SplitHomeImportReport(
-    val expensesImported: Int,
-    val generatedInstallments: Int,
-    val fundInitialCents: Long,
-    val fundPurchasesCents: Long,
-    val registeredTotalCents: Long,
-    val installmentPurchaseTotalCents: Long,
-    val categoriesCreated: List<String>,
+data class ParsedFileSummary(
+    val fileName: String,
+    val sourceLabel: String,
+    val totalMovements: Int,
+    val newMovements: Int,
+    val duplicateMovements: Int,
+    val warnings: List<String> = emptyList(),
+    val errors: List<String> = emptyList(),
+)
+
+data class MovementImportPreview(
+    val files: List<ParsedFileSummary>,
+    val newMovements: List<StoredBrokerMovement>,
+    val duplicateCount: Int,
+    val quotes: List<StatementQuote> = emptyList(),
+    val fxHint: StatementFxHint? = null,
+    val affectedSymbols: List<String>,
     val warnings: List<String>,
+    val errors: List<String>,
+) {
+    val hasImportableData: Boolean get() = newMovements.isNotEmpty() || quotes.isNotEmpty()
+}
+
+data class MovementImportReport(
+    val insertedCount: Int,
+    val duplicateCount: Int,
+    val quotesSavedCount: Int,
+    val affectedSymbols: List<String>,
+    val replacedExisting: Boolean,
+    val warnings: List<String> = emptyList(),
+    val errors: List<String> = emptyList(),
 )
 
-/** Imports data from a previous app so the household history is not lost. */
 interface ImportRepository {
+    suspend fun previewMovements(
+        files: List<BrokerFilePayload>,
+        replaceExisting: Boolean = false,
+    ): MovementImportPreview
 
-    suspend fun previewSplitHome(bytes: ByteArray): SplitHomeImportPreview
-
-    suspend fun importSplitHome(bytes: ByteArray): SplitHomeImportReport
-
-    /** Parses bank / wallet / broker reports and compares them with the current data. */
-    suspend fun previewStatements(files: List<StatementFile>): StatementImportPreview
-
-    /** Writes the previewed expenses and appends the new asset movement notes. */
-    suspend fun importStatements(preview: StatementImportPreview): StatementImportReport
+    suspend fun importMovements(
+        preview: MovementImportPreview,
+        replaceExisting: Boolean = false,
+    ): MovementImportReport
 }

@@ -6,9 +6,9 @@ import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
 /**
- * Market data fetched automatically from public sources (ArgentinaDatos) and
- * persisted in settings. Every field is optional: when a source fails the engine
- * falls back to the manual settings, so the assistant always has an input.
+ * Market data fetched automatically from ArgentinaDatos and persisted in settings.
+ * Every field is optional: when a source fails the engine falls back to the manual
+ * settings, so the semaphore always has an input.
  */
 @Serializable
 data class MacroMarketSnapshot(
@@ -27,7 +27,7 @@ data class MacroMarketSnapshot(
     val blueGapPercent: Double? = null,
     /** Short peso rate: median 30-day fixed-term TNA, in percent. */
     val shortTnaPercent: Double? = null,
-    /** Date of the fixed-term rate or of the FX series used ("YYYY-MM-DD"). */
+    /** Date of the fixed-term rate or of the FX series ("YYYY-MM-DD"). */
     val shortTnaDate: String? = null,
     val officialRate: Double? = null,
     val mepRate: Double? = null,
@@ -68,7 +68,7 @@ data class CarryRiskComponent(
     val maxPoints: Int,
     /** Short value used as input, e.g. "Brecha 4,4%". */
     val input: String,
-    /** Thresholds that define the points, e.g. "0 si <5% · 15 si 5–12% · 30 si >12%". */
+    /** Thresholds that define the points, e.g. "<5% → 0; 5–12% → 15; >12% → 30". */
     val rule: String,
     /** Full explanation with the exact numbers. */
     val detail: String,
@@ -104,8 +104,8 @@ data class CarryRiskBreakdown(
  * - MODERATE (31..65): equilibrium.
  * - HIGH (66..100): defensive.
  *
- * Hysteresis only delays improvements: RED is left at ≤55 and GREEN is entered
- * from AMBER at ≤20 (10 points below the entry threshold of 30).
+ * Hysteresis only delays improvements: HIGH is left below 55 and LOW is entered
+ * from MODERATE only at 20 or less (10 points below the entry threshold of 30).
  */
 enum class CarryRiskBand(
     val label: String,
@@ -130,7 +130,7 @@ data class MacroRiskFactor(
 }
 
 /**
- * Liquidity guardrail for the GREEN peso overweight.
+ * Liquidity guardrail for the LOW risk peso overweight.
  *
  * Only the part of the portfolio above the strategic target is analysed: that
  * overweight must sit in instruments maturing within [maxMonths] months or in
@@ -196,11 +196,11 @@ data class CarryRiskAssessment(
     val countryRiskDate: String?,
     /** The +10 for the 30-day move is active (entry at +150, exit at +75). */
     val countryRiskTrendActive: Boolean,
-    /** Level > 800 or an active trend caps the band at AMBER. */
+    /** Level > 800 or an active trend caps the band at MODERATE. */
     val countryRiskCeilingActive: Boolean,
     val hysteresisApplied: Boolean,
     val previousBand: CarryRiskBand?,
-    /** Peso ceiling for the GREEN state imposed by the electoral calendar. */
+    /** Peso ceiling for the LOW state imposed by the electoral calendar. */
     val electoralCapPesoPercent: Double,
     val electoralCapApplied: Boolean,
     val liquidityGuardrail: LiquidityGuardrail,
@@ -213,53 +213,3 @@ data class CarryRiskAssessment(
     val riskAdjustedTargetDollarPercent: Double get() = 100.0 - riskAdjustedTargetPesoPercent
     val countryRiskConfigured: Boolean get() = countryRiskPoints > 0
 }
-
-/** One concrete destination for the next income. */
-data class OrganicAllocationLeg(
-    val bucket: AllocationBucket,
-    val label: String,
-    val destination: String,
-    val percent: Int,
-    val amountCents: Long,
-)
-
-/** A maturity that is organic flow: it can be renewed according to the band. */
-data class MaturityFlowLine(
-    val symbol: String,
-    val name: String,
-    val maturityDate: LocalDate,
-    val amountCents: Long,
-    val toPesosCents: Long,
-    val toDollarsCents: Long,
-)
-
-/**
- * Organic rebalance: the engine never sells assets, it only allocates new cash.
- *
- * [toPesosCents] + [toDollarsCents] always equal [nextIncomeCents]. Upcoming
- * maturities are treated as extra organic flow so they do not get renewed by
- * inertia in the same currency.
- */
-data class OrganicRebalancePlan(
-    val nextIncomeCents: Long,
-    val currentPesoPercent: Double,
-    val strategicTargetPesoPercent: Double,
-    val riskAdjustedTargetPesoPercent: Double,
-    val toPesosCents: Long,
-    val toDollarsCents: Long,
-    val pesoPercentOfIncome: Int,
-    val dollarPercentOfIncome: Int,
-    val projectedPesoPercent: Double,
-    val riskBand: CarryRiskBand,
-    val headline: String,
-    val detail: String,
-    val legs: List<OrganicAllocationLeg>,
-    val isBalancedAfterIncome: Boolean,
-    val maturityFlows: List<MaturityFlowLine> = emptyList(),
-    val upcomingMaturityCents: Long = 0L,
-    val maturityToPesosCents: Long = 0L,
-    val maturityToDollarsCents: Long = 0L,
-    val maturityDetail: String = "",
-    /** Months of the next income needed to close the gap to the risk-adjusted target. */
-    val monthsToRealign: Double? = null,
-)

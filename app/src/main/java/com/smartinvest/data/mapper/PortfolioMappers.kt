@@ -1,146 +1,69 @@
 package com.smartinvest.data.mapper
 
-import com.smartinvest.core.time.DateUtils
-import com.smartinvest.data.local.entity.AlertEntity
+import com.smartinvest.data.local.entity.BrokerMovementEntity
 import com.smartinvest.data.local.entity.FxRateEntity
-import com.smartinvest.data.local.entity.HoldingEntity
-import com.smartinvest.data.local.entity.HoldingMovementEntity
 import com.smartinvest.data.local.entity.InstrumentQuoteEntity
-import com.smartinvest.data.local.entity.PortfolioSnapshotEntity
-import com.smartinvest.data.local.entity.RateHistoryEntity
-import com.smartinvest.data.local.entity.SalaryPlanEntity
-import com.smartinvest.data.local.entity.WalletEntity
-import com.smartinvest.domain.model.AppAlert
+import com.smartinvest.data.local.entity.ManualPositionEntity
 import com.smartinvest.domain.model.FxRate
-import com.smartinvest.domain.model.Holding
-import com.smartinvest.domain.model.HoldingMovement
 import com.smartinvest.domain.model.InstrumentQuote
-import com.smartinvest.domain.model.PortfolioSnapshot
-import com.smartinvest.domain.model.RatePoint
-import com.smartinvest.domain.model.SavedSalaryPlan
-import com.smartinvest.domain.model.Wallet
-import java.time.YearMonth
+import com.smartinvest.domain.model.ManualPosition
+import com.smartinvest.domain.model.StoredBrokerMovement
+import java.time.LocalDate
 
-fun WalletEntity.toDomain(): Wallet = Wallet(
+fun BrokerMovementEntity.toDomain(): StoredBrokerMovement = StoredBrokerMovement(
     id = id,
-    name = name,
-    institution = institution,
-    type = type,
-    currency = currency,
-    balanceCents = balanceCents,
-    tnaPercent = tnaPercent,
-    remuneratedCapCents = remuneratedCapCents,
-    isActive = isActive,
-    rateSource = rateSource,
-    rateUpdatedAt = rateUpdatedAt,
-    liquidityPriority = liquidityPriority,
-    notes = notes,
-    linkedHoldingId = linkedHoldingId,
-)
-
-fun Wallet.toEntity(): WalletEntity = WalletEntity(
-    id = id,
-    name = name,
-    institution = institution,
-    type = type,
-    currency = currency,
-    balanceCents = balanceCents,
-    tnaPercent = tnaPercent,
-    remuneratedCapCents = remuneratedCapCents,
-    isActive = isActive,
-    rateSource = rateSource,
-    rateUpdatedAt = rateUpdatedAt,
-    liquidityPriority = liquidityPriority,
-    notes = notes,
-    linkedHoldingId = linkedHoldingId,
-)
-
-fun HoldingEntity.toDomain(): Holding = Holding(
-    id = id,
+    fingerprint = fingerprint,
     symbol = symbol,
-    name = name,
-    assetType = assetType,
-    currency = currency,
-    currentValueCents = currentValueCents,
-    costCents = costCents,
-    tnaPercent = tnaPercent,
-    maturityDate = maturityEpochDay?.let(DateUtils::epochDayToDate),
-    notes = notes,
-    marketKey = marketKey,
-    source = source,
+    speciesName = speciesName,
+    date = LocalDate.ofEpochDay(dateEpochDay),
+    operationCode = operationCode,
+    signedAmountCents = signedAmountCents,
     quantity = quantity,
-    quoteUnit = quoteUnit,
-    isWallet = isWallet,
-    settlementDays = settlementDays,
-    bondProfile = com.smartinvest.domain.model.SovereignBondProfile.decode(bondProfileJson),
-    autoCompoundDaily = autoCompoundDaily,
-)
-
-fun Holding.toEntity(): HoldingEntity = HoldingEntity(
-    id = id,
-    symbol = symbol,
-    name = name,
-    assetType = assetType,
+    price = price,
     currency = currency,
-    currentValueCents = currentValueCents,
-    costCents = costCents,
-    tnaPercent = tnaPercent,
-    maturityEpochDay = maturityDate?.toEpochDay(),
-    notes = notes,
-    marketKey = marketKey,
     source = source,
-    quantity = quantity,
-    quoteUnit = quoteUnit,
-    isWallet = isWallet,
-    settlementDays = settlementDays,
-    bondProfileJson = bondProfile?.let(com.smartinvest.domain.model.SovereignBondProfile::encode).orEmpty(),
-    autoCompoundDaily = autoCompoundDaily,
-)
-
-fun HoldingMovementEntity.toDomain(): HoldingMovement = HoldingMovement(
-    id = id,
-    holdingId = holdingId,
-    type = type,
-    amountCents = amountCents,
-    currency = currency,
-    date = DateUtils.epochDayToDate(dateEpochDay),
-    note = note,
+    fileName = fileName,
     createdAt = createdAt,
-    expenseId = expenseId,
 )
 
-fun HoldingMovement.toEntity(): HoldingMovementEntity = HoldingMovementEntity(
+fun StoredBrokerMovement.toEntity(): BrokerMovementEntity = BrokerMovementEntity(
     id = id,
-    holdingId = holdingId,
-    type = type,
-    amountCents = amountCents,
-    currency = currency,
+    fingerprint = fingerprint,
+    symbol = symbol,
+    speciesName = speciesName,
     dateEpochDay = date.toEpochDay(),
-    note = note,
+    operationCode = operationCode,
+    signedAmountCents = signedAmountCents,
+    quantity = quantity,
+    price = price,
+    currency = currency,
+    source = source,
+    fileName = fileName,
     createdAt = createdAt,
-    expenseId = expenseId,
 )
 
 fun InstrumentQuoteEntity.toDomain(): InstrumentQuote = InstrumentQuote(
+    id = id,
     marketKey = marketKey,
     symbol = symbol,
     source = source,
     price = price,
     currency = currency,
     quoteUnit = quoteUnit,
-    date = DateUtils.epochDayToDate(dateEpochDay),
+    date = LocalDate.ofEpochDay(dateEpochDay),
     fetchedAt = fetchedAt,
 )
 
-fun PortfolioSnapshotEntity.toDomain(): PortfolioSnapshot = PortfolioSnapshot(
+fun InstrumentQuote.toEntity(): InstrumentQuoteEntity = InstrumentQuoteEntity(
     id = id,
-    date = DateUtils.epochDayToDate(dateEpochDay),
-    totalArsCents = totalArsCents,
-    totalUsdCents = totalUsdCents,
-    arsAssetsCents = arsAssetsCents,
-    usdAssetsArsCents = usdAssetsArsCents,
-    dailyInterestCents = dailyInterestCents,
-    createdAt = createdAt,
+    marketKey = marketKey,
+    symbol = symbol,
+    source = source,
+    price = price,
+    currency = currency,
+    quoteUnit = quoteUnit,
+    dateEpochDay = date.toEpochDay(),
+    fetchedAt = fetchedAt,
 )
 
 fun FxRateEntity.toDomain(): FxRate = FxRate(
@@ -151,33 +74,44 @@ fun FxRateEntity.toDomain(): FxRate = FxRate(
     updatedAt = updatedAt,
 )
 
-fun RateHistoryEntity.toDomain(): RatePoint = RatePoint(
-    date = DateUtils.epochDayToDate(dateEpochDay),
-    tnaPercent = tnaPercent,
+fun FxRate.toEntity(): FxRateEntity = FxRateEntity(
+    house = house,
+    name = name,
+    buy = buy,
+    sell = sell,
+    updatedAt = updatedAt,
+)
+
+fun ManualPositionEntity.toDomain(): ManualPosition = ManualPosition(
+    id = id,
+    symbol = symbol,
+    name = name,
+    assetType = assetType,
+    currency = currency,
+    quoteUnit = quoteUnit,
+    marketKey = marketKey,
     source = source,
+    investedAmountCents = investedAmountCents,
+    investedCurrency = investedCurrency,
+    entryPrice = entryPrice,
+    entryDate = LocalDate.ofEpochDay(entryDateEpochDay),
+    createdAt = createdAt,
+    updatedAt = updatedAt,
 )
 
-fun SalaryPlanEntity.toDomain(): SavedSalaryPlan = SavedSalaryPlan(
+fun ManualPosition.toEntity(): ManualPositionEntity = ManualPositionEntity(
     id = id,
-    month = YearMonth.parse(month),
-    netSalaryCents = netSalaryCents,
-    cushionCents = cushionCents,
-    fciCents = fciCents,
-    lecapCents = lecapCents,
-    mepCents = mepCents,
-    bondCents = bondCents,
-    liquidityCents = liquidityCents,
+    symbol = symbol,
+    name = name,
+    assetType = assetType,
+    currency = currency,
+    quoteUnit = quoteUnit,
+    marketKey = marketKey,
+    source = source,
+    investedAmountCents = investedAmountCents,
+    investedCurrency = investedCurrency,
+    entryPrice = entryPrice,
+    entryDateEpochDay = entryDate.toEpochDay(),
     createdAt = createdAt,
-)
-
-fun AlertEntity.toDomain(): AppAlert = AppAlert(
-    id = id,
-    type = type,
-    severity = severity,
-    title = title,
-    message = message,
-    dedupeKey = dedupeKey,
-    createdAt = createdAt,
-    isRead = isRead,
-    notifyPush = !dedupeKey.endsWith(":advance") && !dedupeKey.endsWith(":overdue"),
+    updatedAt = updatedAt,
 )

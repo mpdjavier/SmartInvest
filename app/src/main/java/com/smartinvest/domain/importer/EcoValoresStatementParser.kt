@@ -1,28 +1,16 @@
 package com.smartinvest.domain.importer
 
-import com.smartinvest.domain.engine.BrokerMovementImporter
-import com.smartinvest.domain.engine.HoldingMovement
 import com.smartinvest.domain.model.CurrencyCode
+import com.smartinvest.domain.model.HoldingCatalog
 import java.time.LocalDate
 import kotlin.math.abs
 
 /**
  * Parses the Eco Valores "Detalle" PDF.
  *
- * `SSMF` rows are FCI subscriptions and `LRSM` rows are redemptions. The first
- * date is the settlement date and the second one (`Operado`) is the trade date,
- * which is the date used for the holding movement log.
- *
- * The current PDF splits each operation across several lines:
- * ```
- * 25/11/26 24/11/26 LRSM 64765
- * 4070-ADCAP
- * BALANCEADO 3
- * Clase A
- * -899.498,33 5.579,15 5.018.437,02 -36,00
- * ```
- * Older exports keep the species and amounts on the header line; both layouts
- * are accepted.
+ * `SSMF` rows are FCI subscriptions (no quantity/price in the PDF) and `LRSM` rows
+ * are FCI redemptions (with cuotapartes quantity and VCP price per 1,000 cuotapartes).
+ * Prices are normalized to per-1 cuotaparte so they align with CAFCI quotes.
  */
 object EcoValoresStatementParser {
 
@@ -97,7 +85,6 @@ object EcoValoresStatementParser {
                     val remainder = header.groupValues[5]
                     val moneyStart = moneyToken.find(remainder)?.range?.first
                     if (moneyStart != null) {
-                        // Compact layout: species and amounts on the same line.
                         val speciesCore = StatementParsing.cleanDescription(
                             remainder.substring(0, moneyStart),
                         )
@@ -113,7 +100,6 @@ object EcoValoresStatementParser {
                         if (builder.amountCents != 0L) builders += builder
                         appendable = builder
                     } else {
-                        // Multi-line layout: species lines follow until the amounts.
                         val species = mutableListOf<String>()
                         val inline = StatementParsing.cleanDescription(remainder)
                         if (inline.isNotBlank()) species += inline
@@ -127,7 +113,6 @@ object EcoValoresStatementParser {
                     }
                     return@forEach
                 }
-                // Any other operation (PAGO, COBR, CCTE, CLCC…) closes the block.
                 finalizePending()
                 appendable = null
                 return@forEach
@@ -158,75 +143,86 @@ object EcoValoresStatementParser {
         }
         finalizePending()
 
-        val movements = builders.map { builder ->
-            StatementAssetMovement(
-                symbol = "ADCAP-BAL3",
-                speciesName = buildSpecies(builder.accountTag, builder.speciesLines),
-                date = builder.date,
-                signedAmountCents = builder.amountCents,
-                operationCode = builder.operation,
-                quantity = builder.quantity?.takeIf { it != 0.0 },
-                price = builder.price?.takeIf { it != 0.0 }?.let { abs(it) },
-                currency = CurrencyCode.ARS,
-                source = StatementSource.ECO_VALORES,
-            )
-        }
-
-        // Run the shared active-lot filter so the notes appended by the import
-        // match the movements the portfolio already reconciles.
-        val active = movements
-            .groupBy { it.symbol }
-            .flatMap { (_, group) ->
-                val originals = group.sortedBy { it.date }
-                val summary = BrokerMovementImporter.summarize(
-                    originals.map { movement ->
-                        HoldingMovement(
-                            date = movement.date,
-                            signedAmountCents = movement.signedAmountCents,
-                            operationCode = movement.operationCode,
-                            species = movement.speciesName,
-                            quantity = movement.quantity,
-                            price = movement.price,
-                        )
-                    },
+        val movements = builders
+            .map { builder ->
+                val species = buildSpecies(builder.accountTag, builder.speciesLines)
+                val symbol = HoldingCatalog.resolveSymbol("", species)
+                val normalizedPrice = normalizeFciUnitPrice(
+                    quantity = builder.quantity,
+                    rawPrice = builder.price,
+                    amountCents = builder.amountCents,
                 )
-                summary.movements.map { movement ->
-                    StatementAssetMovement(
-                        symbol = originals.first().symbol,
-                        speciesName = originals.first().speciesName,
-                        date = movement.date,
-                        signedAmountCents = movement.signedAmountCents,
-                        operationCode = movement.operationCode,
-                        quantity = movement.quantity,
-                        price = movement.price,
-                        currency = CurrencyCode.ARS,
-                        source = StatementSource.ECO_VALORES,
-                    )
-                }
+                StatementAssetMovement(
+                    symbol = symbol,
+                    speciesName = species,
+                    date = builder.date,
+                    signedAmountCents = builder.amountCents,
+                    operationCode = builder.operation,
+                    quantity = builder.quantity?.takeIf { it != 0.0 },
+                    price = normalizedPrice,
+                    currency = CurrencyCode.ARS,
+                    source = StatementSource.ECO_VALORES,
+                )
+            }
+            .sortedBy { it.date }
+
+        // Extract latest known VCP quotes from LRSM rows as offline/fallback quotes.
+        val quotes = movements
+            .filter { it.price != null && it.price > 0.0 }
+            .groupBy { it.symbol }
+            .values
+            .mapNotNull { list ->
+                val latest = list.maxByOrNull { it.date } ?: return@mapNotNull null
+                StatementQuote(
+                    symbol = latest.symbol,
+                    speciesName = latest.speciesName,
+                    date = latest.date,
+                    price = latest.price!!,
+                    currency = latest.currency,
+                    source = StatementSource.ECO_VALORES,
+                )
             }
 
-        if (active.isEmpty()) {
+        if (movements.isEmpty()) {
             warnings += "Eco Valores no tiene suscripciones o rescates para importar."
         }
 
         return ParsedStatement(
             source = StatementSource.ECO_VALORES,
             fileName = fileName,
-            assetMovements = active,
+            assetMovements = movements,
+            quotes = quotes,
             warnings = warnings,
         )
+    }
+
+    /**
+     * Eco Valores reports FCI redemption prices per 1,000 cuotapartes (e.g. `5.579,15`
+     * when unit VCP is `5.57915`). Normalize to per-1 cuotaparte when `qty * price / 1000`
+     * matches the cash amount.
+     */
+    internal fun normalizeFciUnitPrice(
+        quantity: Double?,
+        rawPrice: Double?,
+        amountCents: Long,
+    ): Double? {
+        val price = rawPrice?.takeIf { it > 0.0 } ?: return null
+        val qty = quantity?.let { abs(it) }?.takeIf { it > 0.0 } ?: return price
+        val amount = abs(amountCents) / 100.0
+        if (amount <= 0.0) return price
+        val errUnit = abs(qty * price - amount)
+        val errPer1000 = abs(qty * (price / 1000.0) - amount)
+        return if (errPer1000 < errUnit) price / 1000.0 else price
     }
 
     private fun applyAmounts(builder: MovementBuilder, operation: String, tokens: List<String>) {
         if (tokens.isEmpty()) return
         if (operation == "SSMF") {
-            // Subscriptions: the subscribed pesos, then the resulting balance.
             val amount = StatementParsing.parseCents(tokens.getOrNull(0)) ?: return
             builder.amountCents = abs(amount)
             builder.quantity = null
             builder.price = null
         } else {
-            // Redemptions: quantity · price · amount · balance.
             builder.quantity = StatementParsing.parseDecimal(tokens.getOrNull(0))
             builder.price = StatementParsing.parseDecimal(tokens.getOrNull(1))?.let { abs(it) }
             val amount = StatementParsing.parseCents(tokens.getOrNull(2)) ?: return
