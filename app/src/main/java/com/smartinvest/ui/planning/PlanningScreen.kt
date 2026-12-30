@@ -1,5 +1,7 @@
 package com.smartinvest.ui.planning
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,20 +25,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smartinvest.domain.model.AllocationBucket
+import com.smartinvest.domain.model.CalendarDayExpense
 import com.smartinvest.domain.model.CarryRiskAssessment
 import com.smartinvest.domain.model.CarryRiskBand
+import com.smartinvest.domain.model.ExpenseAnalytics
+import com.smartinvest.domain.model.ExpenseCalendar
 import com.smartinvest.domain.model.SalaryPlan
 import com.smartinvest.ui.components.AmountInput
 import com.smartinvest.ui.components.InfoBanner
 import com.smartinvest.ui.components.KeyValueRow
 import com.smartinvest.ui.components.LinearBar
 import com.smartinvest.ui.components.MetricPill
+import com.smartinvest.ui.components.MonthSelector
 import com.smartinvest.ui.components.SectionHeader
 import com.smartinvest.ui.components.SmartCard
 import com.smartinvest.ui.components.TagPill
@@ -48,6 +57,7 @@ import com.smartinvest.ui.theme.Rose
 import com.smartinvest.ui.theme.Sky
 import com.smartinvest.ui.util.Fmt
 import java.text.SimpleDateFormat
+import java.time.YearMonth
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -75,7 +85,7 @@ fun PlanningScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Semáforo de carry y asignador del sueldo",
+                        "Semáforo de carry, asignador del sueldo y gastos",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -132,6 +142,25 @@ fun PlanningScreen(
                 assessment = state.assessment,
                 onSalaryChange = viewModel::setSalaryInput,
             )
+        }
+
+        item {
+            ExpenseSummaryCard(
+                expenses = state.expenses,
+                bankMovementCount = state.bankMovementCount,
+                bankStatementCount = state.bankStatementCount,
+            )
+        }
+
+        if (state.bankMovementCount > 0 || state.bankStatementCount > 0) {
+            item {
+                ExpenseCalendarCard(
+                    expenses = state.expenses,
+                    calendarMonth = state.calendarMonth,
+                    onPrevious = viewModel::previousCalendarMonth,
+                    onNext = viewModel::nextCalendarMonth,
+                )
+            }
         }
 
         item { Spacer(Modifier.height(20.dp)) }
@@ -366,7 +395,7 @@ private fun SalaryPlannerCard(
             onValueChange = onSalaryChange,
             label = "Sueldo neto mensual",
             prefix = "$",
-            supportingText = "Se descuenta la reserva de liquidez de Ajustes y el resto se reparte entre pesos y dólares.",
+            supportingText = "Se descuenta la reserva de liquidez (o el colchón de gastos fijos si es mayor) y el resto se reparte entre pesos y dólares.",
         )
         Spacer(Modifier.height(12.dp))
 
@@ -382,9 +411,21 @@ private fun SalaryPlannerCard(
         KeyValueRow(label = "Sueldo neto", value = Fmt.ars(plan.netSalaryCents))
         if (plan.liquidityCents > 0L) {
             KeyValueRow(
-                label = "Reserva 24/7",
+                label = if (plan.liquidityUsesCushion) {
+                    "Reserva de liquidez (colchón de fijos)"
+                } else {
+                    "Reserva 24/7"
+                },
                 value = Fmt.ars(plan.liquidityCents),
                 valueColor = Amber,
+            )
+        }
+        if (plan.fixedExpenseCushionCents > 0L && plan.liquidityUsesCushion) {
+            Text(
+                "El colchón de gastos fijos proyectado es ${Fmt.ars(plan.fixedExpenseCushionCents)} " +
+                    "y reemplaza a la reserva configurada en Ajustes.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         KeyValueRow(
@@ -474,6 +515,366 @@ private fun SalaryPlannerCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun ExpenseSummaryCard(
+    expenses: ExpenseAnalytics?,
+    bankMovementCount: Int,
+    bankStatementCount: Int,
+) {
+    SmartCard {
+        SectionHeader(
+            title = "Gastos y colchón mensual",
+            subtitle = if (bankStatementCount > 0) {
+                "$bankStatementCount resumen(es) bancarios · $bankMovementCount movimiento(s)"
+            } else {
+                "Estadísticas a partir de resúmenes bancarios"
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+
+        if (expenses == null || (bankMovementCount == 0 && bankStatementCount == 0)) {
+            Text(
+                "Importá los resúmenes mensuales de Galicia, Mercado Pago o Ualá en la pestaña Importar " +
+                    "para ver el promedio de gastos fijos, el colchón sugerido y el calendario de pagos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@SmartCard
+        }
+
+        if (bankMovementCount == 0) {
+            InfoBanner(
+                text = "Los resúmenes importados no registran movimientos. Cargá otros meses para calcular estadísticas.",
+                color = Amber,
+            )
+            return@SmartCard
+        }
+
+        if (!expenses.hasExpenseData) {
+            Text(
+                "No encontré gastos en los movimientos importados.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@SmartCard
+        }
+
+        val coverageText = buildString {
+            if (expenses.coverageDays > 0) append("${expenses.coverageDays} días cubiertos")
+            val start = expenses.coverageStart
+            val end = expenses.coverageEnd
+            if (start != null && end != null) {
+                if (isNotEmpty()) append(" · ")
+                append("${Fmt.shortDate(start)} a ${Fmt.shortDate(end)}")
+            }
+        }
+        if (coverageText.isNotBlank()) {
+            Text(
+                "Promedios calculados sobre $coverageText.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        KeyValueRow(
+            label = "Gasto fijo mensual promedio",
+            value = Fmt.ars(expenses.monthlyFixedAverageCents),
+            valueColor = Amber,
+            strong = true,
+        )
+        KeyValueRow(
+            label = "Colchón recomendado (${expenses.cushionMonths} mes(es))",
+            value = Fmt.ars(expenses.recommendedCushionCents),
+            valueColor = Emerald,
+            strong = true,
+        )
+        if (expenses.fixedCategories.isNotEmpty()) {
+            Text(
+                "Categorías fijas: ${expenses.fixedCategories.joinToString(", ") { it.label }}. " +
+                    "Se pueden cambiar en Ajustes.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (expenses.categoryStats.isNotEmpty()) {
+            ThinDivider()
+            Text(
+                "GASTO PROMEDIO POR CATEGORÍA",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            expenses.categoryStats.forEach { stat ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stat.category.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (stat.isFixed) {
+                                Spacer(Modifier.width(6.dp))
+                                TagPill(text = "Fijo", color = Amber)
+                            }
+                        }
+                        Text(
+                            "${stat.count} mov. · ${Fmt.percent(stat.sharePercent, 0)} del gasto · total ${Fmt.compact(stat.totalCents)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            Fmt.ars(stat.monthlyAverageCents),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = PlexMono),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "promedio mensual",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (expenses.monthlyStats.isNotEmpty()) {
+            ThinDivider()
+            Text(
+                "RESUMEN POR MES",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            expenses.monthlyStats.take(6).forEach { monthStat ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            Fmt.month(monthStat.month),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "${monthStat.movementCount} mov. · fijos ${Fmt.ars(monthStat.fixedTotalCents)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        Fmt.ars(monthStat.totalOutflowCents),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlexMono),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpenseCalendarCard(
+    expenses: ExpenseAnalytics?,
+    calendarMonth: YearMonth,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val calendar = expenses?.calendar
+    SmartCard {
+        SectionHeader(
+            title = "Calendario de pagos",
+            subtitle = if (calendar != null && calendar.hasProjection && calendar.basisMonth != null) {
+                "Proyección de ${Fmt.month(calendar.basisMonth)} sobre ${Fmt.month(calendar.month)}"
+            } else {
+                "Dinero necesario por día según el mes anterior"
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+        MonthSelector(
+            label = Fmt.month(calendarMonth),
+            onPrevious = onPrevious,
+            onNext = onNext,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        if (calendar == null || !calendar.hasProjection) {
+            InfoBanner(
+                text = "No hay gastos fijos del mes anterior a ${Fmt.month(calendarMonth)} para proyectar. " +
+                    "Cargá resúmenes de meses anteriores o revisá las categorías fijas en Ajustes.",
+                color = Amber,
+            )
+            return@SmartCard
+        }
+
+        KeyValueRow(
+            label = "Total estimado del mes",
+            value = Fmt.ars(calendar.totalCents),
+            valueColor = Amber,
+            strong = true,
+        )
+        Spacer(Modifier.height(8.dp))
+        ExpenseCalendarGrid(calendar)
+        ThinDivider()
+        Text(
+            "DETALLE POR DÍA",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        calendar.days
+            .filter { it.amountCents > 0L }
+            .forEach { day ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        day.date.dayOfMonth.toString().padStart(2, '0'),
+                        modifier = Modifier.width(28.dp),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlexMono),
+                        color = Amber,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        day.items.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 3.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        item.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    val detail = buildString {
+                                        append(item.category.label)
+                                        append(" · ")
+                                        append(item.source.label)
+                                        if (item.detail.isNotBlank()) {
+                                            append(" · ")
+                                            append(item.detail)
+                                        }
+                                    }
+                                    Text(
+                                        detail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    Fmt.ars(item.amountCents),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlexMono),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+private fun ExpenseCalendarGrid(calendar: ExpenseCalendar) {
+    val leading = calendar.month.atDay(1).dayOfWeek.value - 1 // Monday = 0
+    val cells = buildList<CalendarDayExpense?> {
+        repeat(leading) { add(null) }
+        addAll(calendar.days)
+        val remainder = size % 7
+        if (remainder != 0) repeat(7 - remainder) { add(null) }
+    }
+    val weekdays = listOf("L", "M", "M", "J", "V", "S", "D")
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            weekdays.forEach { day ->
+                Text(
+                    day,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        cells.chunked(7).forEach { week ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                week.forEach { day ->
+                    if (day == null) {
+                        Spacer(
+                            Modifier
+                                .weight(1f)
+                                .height(50.dp),
+                        )
+                    } else {
+                        val hasAmount = day.amountCents > 0L
+                        val shape = MaterialTheme.shapes.small
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clip(shape)
+                                .background(if (hasAmount) Amber.copy(alpha = 0.14f) else Color.Transparent)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (hasAmount) Amber.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = shape,
+                                )
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                day.date.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (hasAmount) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (hasAmount) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            if (hasAmount) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    Fmt.calendarAmount(day.amountCents),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Amber,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

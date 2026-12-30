@@ -83,3 +83,45 @@ data class ManualPositionEntity(
     val createdAt: Long,
     val updatedAt: Long,
 )
+
+@Entity(
+    tableName = "bank_movements",
+    indices = [
+        Index(value = ["fingerprint"], unique = true),
+        Index(value = ["dateEpochDay"]),
+        Index(value = ["category"]),
+    ],
+)
+data class BankMovementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fingerprint: String,
+    val source: String,
+    val accountLabel: String,
+    val dateEpochDay: Long,
+    val description: String,
+    val detail: String,
+    val amountCents: Long,
+    val currency: CurrencyCode,
+    val category: String,
+    val fileName: String,
+    val createdAt: Long,
+)
+
+@Entity(
+    tableName = "bank_statements",
+    indices = [
+        Index(value = ["fingerprint"], unique = true),
+        Index(value = ["periodStartEpochDay"]),
+    ],
+)
+data class BankStatementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fingerprint: String,
+    val source: String,
+    val accountLabel: String,
+    val periodStartEpochDay: Long,
+    val periodEndEpochDay: Long,
+    val fileName: String,
+    val movementCount: Int,
+    val importedAt: Long,
+)

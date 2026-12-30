@@ -70,7 +70,8 @@ fun ImportScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Subí los resúmenes de los últimos 3 meses de IEB+ y Eco Valores para generar tus tenencias automáticamente.",
+                    "Subí los resúmenes de los últimos 3 meses de IEB+ y Eco Valores para generar tus tenencias, " +
+                        "y los resúmenes mensuales de Galicia, Mercado Pago o Ualá para analizar tus gastos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -87,6 +88,8 @@ fun ImportScreen(
                 Text(
                     "• IEB+: Resumen de Cuenta PDF (lee posición inicial, movimientos, amortizaciones, dividendos y cierre) o planilla .xlsx.\n" +
                         "• Eco Valores: Resumen de Cuenta PDF (suscripciones SSMF y rescates LRSM) o planilla .xls / .csv.\n" +
+                        "• Bancos y billeteras: resumen mensual PDF de Galicia (Caja de Ahorro en Pesos), Mercado Pago (cuenta en pesos) y Ualá. " +
+                        "Cargá varios meses para estadísticas consistentes, calendario de pagos y colchón de gastos fijos.\n" +
                         "• Los duplicados se filtran automáticamente.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -100,7 +103,7 @@ fun ImportScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Reemplazar cartera anterior", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Activalo si estás cargando una nueva ventana de 3 meses completa.",
+                            "Reemplaza solo los movimientos de brokers. Los resúmenes bancarios se acumulan sin duplicarse.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -162,8 +165,16 @@ fun ImportScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(file.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                val detail = if (file.isBankStatement) {
+                                    buildString {
+                                        append("${file.newBankMovements} mov. nuevos · ${file.duplicateBankMovements} duplicados")
+                                        file.statementPeriod?.let { append(" · $it") }
+                                    }
+                                } else {
+                                    "${file.newMovements} nuevos · ${file.duplicateMovements} duplicados"
+                                }
                                 Text(
-                                    "${file.newMovements} nuevos · ${file.duplicateMovements} duplicados",
+                                    detail,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -174,8 +185,18 @@ fun ImportScreen(
                     }
 
                     ThinDivider()
-                    KeyValueRow(label = "Movimientos a importar", value = "${preview.newMovements.size}", valueColor = Emerald, strong = true)
-                    KeyValueRow(label = "Duplicados omitidos", value = "${preview.duplicateCount}")
+                    val hasBrokerFiles = preview.newMovements.isNotEmpty() ||
+                        preview.files.any { !it.isBankStatement }
+                    if (hasBrokerFiles) {
+                        KeyValueRow(label = "Movimientos de cartera a importar", value = "${preview.newMovements.size}", valueColor = Emerald, strong = true)
+                        KeyValueRow(label = "Duplicados omitidos", value = "${preview.duplicateCount}")
+                    }
+                    val hasBankFiles = preview.files.any { it.isBankStatement }
+                    if (hasBankFiles) {
+                        KeyValueRow(label = "Movimientos bancarios a importar", value = "${preview.newBankMovements.size}", valueColor = Emerald, strong = true)
+                        KeyValueRow(label = "Resúmenes bancarios nuevos", value = "${preview.newBankStatements.size}")
+                        KeyValueRow(label = "Duplicados bancarios omitidos", value = "${preview.duplicateBankMovements}")
+                    }
                     if (preview.affectedSymbols.isNotEmpty()) {
                         KeyValueRow(
                             label = "Especies detectadas",
@@ -229,8 +250,17 @@ fun ImportScreen(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    KeyValueRow(label = "Movimientos guardados", value = "${report.insertedCount}", valueColor = Emerald, strong = true)
-                    KeyValueRow(label = "Duplicados omitidos", value = "${report.duplicateCount}")
+                    if (report.insertedCount > 0 || report.duplicateCount > 0) {
+                        KeyValueRow(label = "Movimientos de cartera guardados", value = "${report.insertedCount}", valueColor = Emerald, strong = true)
+                        KeyValueRow(label = "Duplicados omitidos", value = "${report.duplicateCount}")
+                    }
+                    if (report.bankMovementsInserted > 0 || report.bankDuplicates > 0 || report.bankStatementsSaved > 0) {
+                        KeyValueRow(label = "Movimientos bancarios guardados", value = "${report.bankMovementsInserted}", valueColor = Emerald, strong = true)
+                        KeyValueRow(label = "Resúmenes bancarios guardados", value = "${report.bankStatementsSaved}")
+                        if (report.bankDuplicates > 0) {
+                            KeyValueRow(label = "Duplicados bancarios omitidos", value = "${report.bankDuplicates}")
+                        }
+                    }
                     if (report.affectedSymbols.isNotEmpty()) {
                         KeyValueRow(
                             label = "Especies actualizadas",
@@ -246,7 +276,7 @@ fun ImportScreen(
                         onClick = onOpenHoldings,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Ver mis tenencias")
+                        Text("Ver tenencias y planificar")
                     }
                 }
             }

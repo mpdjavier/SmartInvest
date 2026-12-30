@@ -1,6 +1,8 @@
 package com.smartinvest.data.importer
 
 import com.smartinvest.domain.engine.BrokerMovementImporter
+import com.smartinvest.domain.importer.BankStatementParser
+import com.smartinvest.domain.importer.ParsedBankStatement
 import com.smartinvest.domain.importer.StatementFile
 import com.smartinvest.domain.importer.StatementFxHint
 import com.smartinvest.domain.importer.StatementParser
@@ -16,6 +18,7 @@ data class ParsedMovementFile(
     val movements: List<BrokerMovementInput>,
     val quotes: List<StatementQuote> = emptyList(),
     val fxHint: StatementFxHint? = null,
+    val bankStatement: ParsedBankStatement? = null,
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
 )
@@ -42,6 +45,17 @@ class MovementFileParser @Inject constructor(
                     sourceLabel = "PDF",
                     movements = emptyList(),
                     errors = listOf("No pude leer el PDF \"$fileName\": ${err.message ?: "error de lectura"}"),
+                )
+            }
+            val bankParsed = BankStatementParser.parseIfSupported(fileName, text)
+            if (bankParsed != null) {
+                return ParsedMovementFile(
+                    fileName = fileName,
+                    sourceLabel = bankParsed.source.label,
+                    movements = emptyList(),
+                    bankStatement = bankParsed,
+                    warnings = bankParsed.warnings,
+                    errors = bankParsed.errors,
                 )
             }
             val parsed = StatementParser.parse(StatementFile(fileName = fileName, text = text))

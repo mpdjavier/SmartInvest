@@ -2,6 +2,8 @@ package com.smartinvest.domain.repository
 
 import com.smartinvest.domain.importer.StatementFxHint
 import com.smartinvest.domain.importer.StatementQuote
+import com.smartinvest.domain.model.BankMovement
+import com.smartinvest.domain.model.BankStatement
 import com.smartinvest.domain.model.StoredBrokerMovement
 
 data class BrokerFilePayload(
@@ -15,6 +17,10 @@ data class ParsedFileSummary(
     val totalMovements: Int,
     val newMovements: Int,
     val duplicateMovements: Int,
+    val isBankStatement: Boolean = false,
+    val statementPeriod: String? = null,
+    val newBankMovements: Int = 0,
+    val duplicateBankMovements: Int = 0,
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
 )
@@ -25,11 +31,18 @@ data class MovementImportPreview(
     val duplicateCount: Int,
     val quotes: List<StatementQuote> = emptyList(),
     val fxHint: StatementFxHint? = null,
+    val newBankMovements: List<BankMovement> = emptyList(),
+    val newBankStatements: List<BankStatement> = emptyList(),
+    val duplicateBankMovements: Int = 0,
     val affectedSymbols: List<String>,
     val warnings: List<String>,
     val errors: List<String>,
 ) {
-    val hasImportableData: Boolean get() = newMovements.isNotEmpty() || quotes.isNotEmpty()
+    val hasImportableData: Boolean
+        get() = newMovements.isNotEmpty() ||
+            quotes.isNotEmpty() ||
+            newBankMovements.isNotEmpty() ||
+            newBankStatements.isNotEmpty()
 }
 
 data class MovementImportReport(
@@ -38,6 +51,9 @@ data class MovementImportReport(
     val quotesSavedCount: Int,
     val affectedSymbols: List<String>,
     val replacedExisting: Boolean,
+    val bankMovementsInserted: Int = 0,
+    val bankDuplicates: Int = 0,
+    val bankStatementsSaved: Int = 0,
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
 )

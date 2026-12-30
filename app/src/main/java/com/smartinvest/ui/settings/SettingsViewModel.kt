@@ -3,8 +3,10 @@ package com.smartinvest.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.smartinvest.domain.model.AppSettings
+import com.smartinvest.domain.model.ExpenseCategory
 import com.smartinvest.domain.model.ThemeMode
 import com.smartinvest.domain.model.ThemeStyle
+import com.smartinvest.domain.repository.BankRepository
 import com.smartinvest.domain.repository.InvestmentRepository
 import com.smartinvest.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,12 +22,15 @@ data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val isSyncing: Boolean = false,
     val message: String? = null,
+    val bankMovementCount: Int = 0,
+    val bankStatementCount: Int = 0,
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val investmentRepository: InvestmentRepository,
+    private val bankRepository: BankRepository,
 ) : ViewModel() {
 
     private val isSyncing = MutableStateFlow(false)
@@ -35,8 +40,16 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.settings,
         isSyncing,
         message,
-    ) { settings, syncing, msg ->
-        SettingsUiState(settings = settings, isSyncing = syncing, message = msg)
+        bankRepository.observeMovements(),
+        bankRepository.observeStatements(),
+    ) { settings, syncing, msg, bankMovements, bankStatements ->
+        SettingsUiState(
+            settings = settings,
+            isSyncing = syncing,
+            message = msg,
+            bankMovementCount = bankMovements.size,
+            bankStatementCount = bankStatements.size,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     private fun update(transform: (AppSettings) -> AppSettings) {
@@ -66,6 +79,22 @@ class SettingsViewModel @Inject constructor(
     fun setSalaryBondPercent(value: Int) = update { it.copy(salaryBondPercent = value.coerceIn(0, 100)) }
 
     fun setSalaryLiquidity(cents: Long) = update { it.copy(salaryLiquidityCents = cents.coerceAtLeast(0L)) }
+
+    fun setUseExpenseCushion(enabled: Boolean) = update { it.copy(useExpenseCushion = enabled) }
+
+    fun setExpenseCushionMonths(months: Int) = update {
+        it.copy(expenseCushionMonths = months.coerceIn(1, 6))
+    }
+
+    fun toggleFixedExpenseCategory(category: ExpenseCategory) = update { current ->
+        val selected = current.fixedExpenseCategories.toMutableSet()
+        if (!selected.add(category)) selected.remove(category)
+        current.copy(
+            expenseCushionCategories = ExpenseCategory.encodeSet(
+                selected.filter { it in ExpenseCategory.fixedCandidates },
+            ),
+        )
+    }
 
     fun setTargetPesoPercent(value: Int) = update {
         it.copy(rebalanceTargetPesoPercent = value.coerceIn(0, 100))
@@ -134,6 +163,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             investmentRepository.clearAllMovements()
             message.value = "Se eliminaron todos los movimientos importados."
+        }
+    }
+
+    fun clearBankData() {
+        viewModelScope.launch {
+            bankRepository.clearAll()
+            message.value = "Se eliminaron los resúmenes bancarios importados."
         }
     }
 }

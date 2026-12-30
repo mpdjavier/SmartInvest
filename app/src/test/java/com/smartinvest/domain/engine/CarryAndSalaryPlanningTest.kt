@@ -422,4 +422,60 @@ class CarryAndSalaryPlanningTest {
         assertEquals(plan.investableCents, plan.toPesosCents + plan.toDollarsCents)
         assertTrue(abs(plan.targetPesoPercent - 63.0) < 0.001)
     }
+
+    @Test
+    fun `salary planner uses imported fixed expense cushion when it exceeds configured liquidity`() {
+        val settings = AppSettings(
+            salaryLiquidityCents = 5_000_000L,
+            useExpenseCushion = true,
+            expenseCushionMonths = 1,
+        )
+        val plan = SalaryAllocationPlanner.plan(
+            month = YearMonth.of(2027, 1),
+            netSalaryCents = 100_000_000L,
+            settings = settings,
+            targetPesoPercent = 60.0,
+            band = CarryRiskBand.MODERATE,
+            fixedExpenseCushionCents = 20_000_000L,
+        )
+        assertEquals(20_000_000L, plan.liquidityCents)
+        assertEquals(80_000_000L, plan.investableCents)
+        assertEquals(20_000_000L, plan.fixedExpenseCushionCents)
+        assertTrue(plan.liquidityUsesCushion)
+        assertEquals(48_000_000L, plan.toPesosCents)
+        assertEquals(32_000_000L, plan.toDollarsCents)
+        assertEquals(100_000_000L, plan.allocations.sumOf { it.amountCents })
+    }
+
+    @Test
+    fun `salary planner keeps configured liquidity when cushion is lower or disabled`() {
+        val configuredHigher = AppSettings(
+            salaryLiquidityCents = 25_000_000L,
+            useExpenseCushion = true,
+        )
+        val higherPlan = SalaryAllocationPlanner.plan(
+            month = YearMonth.of(2027, 1),
+            netSalaryCents = 100_000_000L,
+            settings = configuredHigher,
+            fixedExpenseCushionCents = 20_000_000L,
+        )
+        assertEquals(25_000_000L, higherPlan.liquidityCents)
+        assertFalse(higherPlan.liquidityUsesCushion)
+        assertEquals(75_000_000L, higherPlan.investableCents)
+
+        val disabled = AppSettings(
+            salaryLiquidityCents = 5_000_000L,
+            useExpenseCushion = false,
+        )
+        val disabledPlan = SalaryAllocationPlanner.plan(
+            month = YearMonth.of(2027, 1),
+            netSalaryCents = 100_000_000L,
+            settings = disabled,
+            fixedExpenseCushionCents = 20_000_000L,
+        )
+        assertEquals(5_000_000L, disabledPlan.liquidityCents)
+        assertFalse(disabledPlan.liquidityUsesCushion)
+        assertEquals(95_000_000L, disabledPlan.investableCents)
+        assertEquals(20_000_000L, disabledPlan.fixedExpenseCushionCents)
+    }
 }

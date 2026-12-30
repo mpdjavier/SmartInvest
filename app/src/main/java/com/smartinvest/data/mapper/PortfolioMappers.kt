@@ -1,9 +1,15 @@
 package com.smartinvest.data.mapper
 
+import com.smartinvest.data.local.entity.BankMovementEntity
+import com.smartinvest.data.local.entity.BankStatementEntity
 import com.smartinvest.data.local.entity.BrokerMovementEntity
 import com.smartinvest.data.local.entity.FxRateEntity
 import com.smartinvest.data.local.entity.InstrumentQuoteEntity
 import com.smartinvest.data.local.entity.ManualPositionEntity
+import com.smartinvest.domain.model.BankMovement
+import com.smartinvest.domain.model.BankSource
+import com.smartinvest.domain.model.BankStatement
+import com.smartinvest.domain.model.ExpenseCategory
 import com.smartinvest.domain.model.FxRate
 import com.smartinvest.domain.model.InstrumentQuote
 import com.smartinvest.domain.model.ManualPosition
@@ -97,6 +103,60 @@ fun ManualPositionEntity.toDomain(): ManualPosition = ManualPosition(
     entryDate = LocalDate.ofEpochDay(entryDateEpochDay),
     createdAt = createdAt,
     updatedAt = updatedAt,
+)
+
+fun BankMovementEntity.toDomain(): BankMovement = BankMovement(
+    id = id,
+    fingerprint = fingerprint,
+    source = BankSource.entries.firstOrNull { it.name == source } ?: BankSource.UALA,
+    accountLabel = accountLabel,
+    date = LocalDate.ofEpochDay(dateEpochDay),
+    description = description,
+    detail = detail,
+    amountCents = amountCents,
+    currency = currency,
+    category = ExpenseCategory.fromName(category) ?: ExpenseCategory.OTHER,
+    fileName = fileName,
+    createdAt = createdAt,
+)
+
+fun BankMovement.toEntity(): BankMovementEntity = BankMovementEntity(
+    id = id,
+    fingerprint = fingerprint,
+    source = source.name,
+    accountLabel = accountLabel,
+    dateEpochDay = date.toEpochDay(),
+    description = description,
+    detail = detail,
+    amountCents = amountCents,
+    currency = currency,
+    category = category.name,
+    fileName = fileName,
+    createdAt = createdAt,
+)
+
+fun BankStatementEntity.toDomain(): BankStatement = BankStatement(
+    id = id,
+    fingerprint = fingerprint,
+    source = BankSource.entries.firstOrNull { it.name == source } ?: BankSource.UALA,
+    accountLabel = accountLabel,
+    periodStart = LocalDate.ofEpochDay(periodStartEpochDay),
+    periodEnd = LocalDate.ofEpochDay(periodEndEpochDay),
+    fileName = fileName,
+    movementCount = movementCount,
+    importedAt = importedAt,
+)
+
+fun BankStatement.toEntity(): BankStatementEntity = BankStatementEntity(
+    id = id,
+    fingerprint = fingerprint,
+    source = source.name,
+    accountLabel = accountLabel,
+    periodStartEpochDay = periodStart.toEpochDay(),
+    periodEndEpochDay = periodEnd.toEpochDay(),
+    fileName = fileName,
+    movementCount = movementCount,
+    importedAt = importedAt,
 )
 
 fun ManualPosition.toEntity(): ManualPositionEntity = ManualPositionEntity(

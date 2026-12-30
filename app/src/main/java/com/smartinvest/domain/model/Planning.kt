@@ -24,6 +24,12 @@ data class AppSettings(
     val salaryBondPercent: Int = 15,
     /** Fixed monthly amount reserved for 24/7 liquidity and expenses. 0 = invest everything. */
     val salaryLiquidityCents: Long = 0L,
+    /** Uses the imported bank movements cushion as the minimum monthly liquidity reserve. */
+    val useExpenseCushion: Boolean = true,
+    /** Number of months of fixed expenses kept as cushion (1..6). */
+    val expenseCushionMonths: Int = 1,
+    /** Comma-separated [ExpenseCategory] names counted as fixed monthly expenses. */
+    val expenseCushionCategories: String = "SERVICES,CARDS,INSURANCE,TAXES",
     val rebalanceTargetPesoPercent: Int = 60,
     /** Explicit peso target for the HIGH (red) state. Defaults to a defensive 50/50. */
     val redTargetPesoPercent: Int = 50,
@@ -75,6 +81,9 @@ data class AppSettings(
 
     val salaryWeights: List<Int>
         get() = listOf(salaryFciPercent, salaryLecapPercent, salaryMepPercent, salaryBondPercent)
+
+    val fixedExpenseCategories: Set<ExpenseCategory>
+        get() = ExpenseCategory.parseSet(expenseCushionCategories)
 }
 
 /**
@@ -112,5 +121,9 @@ data class SalaryPlan(
     val dollarPercentOfIncome: Int,
     val targetPesoPercent: Double,
     val band: CarryRiskBand? = null,
+    /** Monthly fixed-expense cushion estimated from imported bank statements. */
+    val fixedExpenseCushionCents: Long = 0L,
+    /** True when the liquidity reserve was raised to cover the imported cushion. */
+    val liquidityUsesCushion: Boolean = false,
     val allocations: List<SalaryAllocationLine>,
 )

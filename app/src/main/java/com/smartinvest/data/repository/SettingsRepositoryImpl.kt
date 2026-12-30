@@ -38,6 +38,9 @@ class SettingsRepositoryImpl @Inject constructor(
         val SALARY_MEP = intPreferencesKey("salary_mep_percent")
         val SALARY_BOND = intPreferencesKey("salary_bond_percent")
         val SALARY_LIQUIDITY = longPreferencesKey("salary_liquidity_cents")
+        val USE_EXPENSE_CUSHION = booleanPreferencesKey("use_expense_cushion")
+        val EXPENSE_CUSHION_MONTHS = intPreferencesKey("expense_cushion_months")
+        val EXPENSE_CUSHION_CATEGORIES = stringPreferencesKey("expense_cushion_categories")
 
         val REBALANCE_TARGET_PESO = intPreferencesKey("rebalance_target_peso_percent")
         val RED_TARGET_PESO = intPreferencesKey("red_target_peso_percent")
@@ -72,6 +75,9 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[Keys.SALARY_MEP] = updated.salaryMepPercent
             prefs[Keys.SALARY_BOND] = updated.salaryBondPercent
             prefs[Keys.SALARY_LIQUIDITY] = updated.salaryLiquidityCents
+            prefs[Keys.USE_EXPENSE_CUSHION] = updated.useExpenseCushion
+            prefs[Keys.EXPENSE_CUSHION_MONTHS] = updated.expenseCushionMonths
+            prefs[Keys.EXPENSE_CUSHION_CATEGORIES] = updated.expenseCushionCategories
 
             prefs[Keys.REBALANCE_TARGET_PESO] = updated.rebalanceTargetPesoPercent
             prefs[Keys.RED_TARGET_PESO] = updated.redTargetPesoPercent
@@ -106,6 +112,9 @@ class SettingsRepositoryImpl @Inject constructor(
             salaryMepPercent = prefs[Keys.SALARY_MEP] ?: defaults.salaryMepPercent,
             salaryBondPercent = prefs[Keys.SALARY_BOND] ?: defaults.salaryBondPercent,
             salaryLiquidityCents = prefs[Keys.SALARY_LIQUIDITY] ?: defaults.salaryLiquidityCents,
+            useExpenseCushion = prefs[Keys.USE_EXPENSE_CUSHION] ?: defaults.useExpenseCushion,
+            expenseCushionMonths = prefs[Keys.EXPENSE_CUSHION_MONTHS] ?: defaults.expenseCushionMonths,
+            expenseCushionCategories = prefs[Keys.EXPENSE_CUSHION_CATEGORIES] ?: defaults.expenseCushionCategories,
             rebalanceTargetPesoPercent = prefs[Keys.REBALANCE_TARGET_PESO] ?: defaults.rebalanceTargetPesoPercent,
             redTargetPesoPercent = prefs[Keys.RED_TARGET_PESO] ?: defaults.redTargetPesoPercent,
             rebalanceTolerancePp = prefs[Keys.REBALANCE_TOLERANCE] ?: defaults.rebalanceTolerancePp,

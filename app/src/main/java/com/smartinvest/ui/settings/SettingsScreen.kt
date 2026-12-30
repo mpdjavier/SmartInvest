@@ -2,6 +2,8 @@ package com.smartinvest.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,12 +41,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smartinvest.domain.model.ExpenseCategory
 import com.smartinvest.domain.model.ThemeMode
 import com.smartinvest.domain.model.ThemeStyle
 import com.smartinvest.ui.components.AmountInput
 import com.smartinvest.ui.components.ChipRow
 import com.smartinvest.ui.components.ConfirmDialog
 import com.smartinvest.ui.components.InfoBanner
+import com.smartinvest.ui.components.NumberStepper
 import com.smartinvest.ui.components.SectionHeader
 import com.smartinvest.ui.components.SmartCard
 import com.smartinvest.ui.theme.Rose
@@ -59,6 +64,7 @@ fun SettingsScreen(
     val settings = state.settings
     var mepText by remember { mutableStateOf(settings.fallbackMepRate.toInt().toString()) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showClearBankDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.fallbackMepRate) {
         mepText = settings.fallbackMepRate.toInt().toString()
@@ -74,6 +80,20 @@ fun SettingsScreen(
                 viewModel.clearAllMovements()
             },
             onDismiss = { showClearDialog = false },
+        )
+    }
+
+    if (showClearBankDialog) {
+        ConfirmDialog(
+            title = "Borrar resúmenes bancarios",
+            message = "Se eliminarán todos los movimientos y resúmenes bancarios importados. " +
+                "Las tenencias, los instrumentos manuales y los movimientos de brokers se conservan.",
+            confirmLabel = "Borrar resúmenes",
+            onConfirm = {
+                showClearBankDialog = false
+                viewModel.clearBankData()
+            },
+            onDismiss = { showClearBankDialog = false },
         )
     }
 
@@ -210,7 +230,38 @@ fun SettingsScreen(
                     supportingText = "0 = invertir todo el sueldo. Se descuenta antes de repartir.",
                     onCommit = { viewModel.setSalaryLiquidity((it * 100.0).roundToLong()) },
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Usar colchón de gastos fijos", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "La reserva mensual será al menos el promedio de gastos fijos importados × los meses elegidos.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.useExpenseCushion,
+                        onCheckedChange = viewModel::setUseExpenseCushion,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                NumberStepper(
+                    label = "Meses de colchón",
+                    value = settings.expenseCushionMonths,
+                    onChange = viewModel::setExpenseCushionMonths,
+                    min = 1,
+                    max = 6,
+                )
+                Spacer(Modifier.height(10.dp))
+                FixedExpenseCategoriesPicker(
+                    selected = settings.fixedExpenseCategories,
+                    onToggle = viewModel::toggleFixedExpenseCategory,
+                )
+                Spacer(Modifier.height(10.dp))
                 Text(
                     "Los pesos se dividen entre carry FCI y tasa fija; los dólares entre MEP y bono soberano. " +
                         "Los pesos relativos se normalizan solos dentro de cada manga.",
@@ -375,10 +426,62 @@ fun SettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Borrar todos los movimientos")
                 }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { showClearBankDialog = true },
+                    enabled = state.bankMovementCount > 0 || state.bankStatementCount > 0,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Rose),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (state.bankStatementCount > 0) {
+                            "Borrar resúmenes bancarios (${state.bankMovementCount} mov.)"
+                        } else {
+                            "Borrar resúmenes bancarios"
+                        },
+                    )
+                }
             }
         }
 
         item { Spacer(Modifier.height(20.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FixedExpenseCategoriesPicker(
+    selected: Set<ExpenseCategory>,
+    onToggle: (ExpenseCategory) -> Unit,
+) {
+    Column {
+        Text(
+            "Categorías de gastos fijos",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ExpenseCategory.fixedCandidates.forEach { category ->
+                FilterChip(
+                    selected = category in selected,
+                    onClick = { onToggle(category) },
+                    label = { Text(category.label) },
+                )
+            }
+        }
+        Text(
+            "Se usan para el promedio mensual, el calendario y el colchón del sueldo. " +
+                "Inversiones, transferencias propias, reintegros e ingresos quedan excluidos.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

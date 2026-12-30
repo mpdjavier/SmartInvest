@@ -18,6 +18,19 @@ object Fmt {
     fun compact(cents: Long): String =
         if (MoneyVisibility.hidden) "$ ${MoneyVisibility.MASK}" else MoneyFormatter.compactArs(cents)
 
+    /** Very short label for calendar cells, e.g. `$ 2,5M` or `$ 18 mil`. */
+    fun calendarAmount(cents: Long): String {
+        if (MoneyVisibility.hidden) return "$ ${MoneyVisibility.MASK}"
+        val value = abs(cents) / 100.0
+        val locale = Locale.forLanguageTag("es-AR")
+        return when {
+            value >= 1_000_000 -> "$ " + String.format(locale, "%.1fM", value / 1_000_000)
+            value >= 10_000 -> "$ " + String.format(locale, "%.0f mil", value / 1_000)
+            value >= 1_000 -> "$ " + String.format(locale, "%.1f mil", value / 1_000)
+            else -> "$ " + String.format(locale, "%.0f", value)
+        }
+    }
+
     fun signedArs(cents: Long): String =
         if (MoneyVisibility.hidden) {
             (if (cents >= 0) "+ " else "− ") + "$ ${MoneyVisibility.MASK}"

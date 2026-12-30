@@ -5,12 +5,17 @@ import androidx.lifecycle.viewModelScope
 import com.smartinvest.core.money.MoneyParser
 import com.smartinvest.core.time.DateUtils
 import com.smartinvest.domain.engine.CarryRiskEngine
+import com.smartinvest.domain.engine.ExpenseAnalyticsEngine
 import com.smartinvest.domain.engine.PortfolioValuationEngine
 import com.smartinvest.domain.engine.SalaryAllocationPlanner
 import com.smartinvest.domain.model.AppSettings
+import com.smartinvest.domain.model.BankMovement
+import com.smartinvest.domain.model.BankStatement
 import com.smartinvest.domain.model.CarryRiskAssessment
+import com.smartinvest.domain.model.ExpenseAnalytics
 import com.smartinvest.domain.model.PortfolioValuation
 import com.smartinvest.domain.model.SalaryPlan
+import com.smartinvest.domain.repository.BankRepository
 import com.smartinvest.domain.repository.InvestmentRepository
 import com.smartinvest.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +33,10 @@ data class PlanningUiState(
     val valuation: PortfolioValuation? = null,
     val assessment: CarryRiskAssessment? = null,
     val plan: SalaryPlan? = null,
+    val expenses: ExpenseAnalytics? = null,
+    val calendarMonth: YearMonth = YearMonth.from(DateUtils.today()).plusMonths(1),
+    val bankMovementCount: Int = 0,
+    val bankStatementCount: Int = 0,
     val salaryInput: String = "",
     val isRefreshing: Boolean = false,
     val statusMessage: String? = null,
@@ -40,15 +49,32 @@ private data class PlanningCore(
     val settings: AppSettings,
 )
 
+private data class BankData(
+    val movements: List<BankMovement> = emptyList(),
+    val statements: List<BankStatement> = emptyList(),
+)
+
+private data class PlanningComputed(
+    val core: PlanningCore?,
+    val expenses: ExpenseAnalytics?,
+    val bankMovementCount: Int,
+    val bankStatementCount: Int,
+    val calendarMonth: YearMonth,
+)
+
 @HiltViewModel
 class PlanningViewModel @Inject constructor(
     private val investmentRepository: InvestmentRepository,
     private val settingsRepository: SettingsRepository,
+    private val bankRepository: BankRepository,
 ) : ViewModel() {
 
     private val salaryInput = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val statusMessage = MutableStateFlow<String?>(null)
+    private val calendarMonth = MutableStateFlow(
+        YearMonth.from(DateUtils.today()).plusMonths(1),
+    )
 
     private val planningCore: StateFlow<PlanningCore?> = combine(
         investmentRepository.observeMovements(),
@@ -80,20 +106,61 @@ class PlanningViewModel @Inject constructor(
         PlanningCore(valuation = valuation, assessment = assessment, settings = settings)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val uiState: StateFlow<PlanningUiState> = combine(
+    private val bankData: StateFlow<BankData> = combine(
+        bankRepository.observeMovements(),
+        bankRepository.observeStatements(),
+    ) { movements, statements ->
+        BankData(movements = movements, statements = statements)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, BankData())
+
+    private val computed: StateFlow<PlanningComputed> = combine(
         planningCore,
+        bankData,
+        calendarMonth,
+    ) { core, bank, month ->
+        val expenses = core?.let {
+            ExpenseAnalyticsEngine.analyze(
+                movements = bank.movements,
+                statements = bank.statements,
+                settings = it.settings,
+                calendarMonth = month,
+                today = DateUtils.today(),
+            )
+        }
+        PlanningComputed(
+            core = core,
+            expenses = expenses,
+            bankMovementCount = bank.movements.size,
+            bankStatementCount = bank.statements.size,
+            calendarMonth = month,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PlanningComputed(
+        core = null,
+        expenses = null,
+        bankMovementCount = 0,
+        bankStatementCount = 0,
+        calendarMonth = calendarMonth.value,
+    ))
+
+    val uiState: StateFlow<PlanningUiState> = combine(
+        computed,
         salaryInput,
         isRefreshing,
         statusMessage,
-    ) { core, salary, refreshing, message ->
+    ) { computed, salary, refreshing, message ->
+        val core = computed.core
         if (core == null) {
             return@combine PlanningUiState(
                 salaryInput = salary,
                 isRefreshing = refreshing,
                 statusMessage = message,
+                calendarMonth = computed.calendarMonth,
+                bankMovementCount = computed.bankMovementCount,
+                bankStatementCount = computed.bankStatementCount,
             )
         }
         val salaryCents = MoneyParser.parseToCents(salary) ?: 0L
+        val cushion = computed.expenses?.recommendedCushionCents ?: 0L
         val plan = if (salaryCents > 0L) {
             SalaryAllocationPlanner.plan(
                 month = YearMonth.from(DateUtils.today()),
@@ -101,6 +168,7 @@ class PlanningViewModel @Inject constructor(
                 settings = core.settings,
                 targetPesoPercent = core.assessment.riskAdjustedTargetPesoPercent,
                 band = core.assessment.band,
+                fixedExpenseCushionCents = cushion,
             )
         } else {
             null
@@ -109,6 +177,10 @@ class PlanningViewModel @Inject constructor(
             valuation = core.valuation,
             assessment = core.assessment,
             plan = plan,
+            expenses = computed.expenses,
+            calendarMonth = computed.calendarMonth,
+            bankMovementCount = computed.bankMovementCount,
+            bankStatementCount = computed.bankStatementCount,
             salaryInput = salary,
             isRefreshing = refreshing,
             statusMessage = message,
@@ -143,6 +215,14 @@ class PlanningViewModel @Inject constructor(
 
     fun setSalaryInput(value: String) {
         salaryInput.value = value
+    }
+
+    fun previousCalendarMonth() {
+        calendarMonth.value = calendarMonth.value.minusMonths(1)
+    }
+
+    fun nextCalendarMonth() {
+        calendarMonth.value = calendarMonth.value.plusMonths(1)
     }
 
     fun refreshAll() {

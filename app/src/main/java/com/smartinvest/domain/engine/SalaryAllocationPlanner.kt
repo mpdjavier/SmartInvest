@@ -10,7 +10,11 @@ import java.time.YearMonth
 
 /**
  * Salary flow:
- * net salary − configurable 24/7 liquidity = investable remainder.
+ * net salary − liquidity reserve = investable remainder.
+ *
+ * The liquidity reserve is the larger of the configured 24/7 reserve and the
+ * monthly fixed-expense cushion estimated from imported bank statements (when
+ * [AppSettings.useExpenseCushion] is enabled).
  *
  * The remainder follows the 5-line scheme. The peso sleeve is split between the
  * carry FCI (T+1) and fixed-rate letters; the dollar sleeve between direct MEP
@@ -25,10 +29,14 @@ object SalaryAllocationPlanner {
         settings: AppSettings,
         targetPesoPercent: Double = settings.rebalanceTargetPesoPercent.toDouble(),
         band: CarryRiskBand? = null,
+        fixedExpenseCushionCents: Long = 0L,
     ): SalaryPlan {
         val salary = netSalaryCents.coerceAtLeast(0L)
         val configuredLiquidity = settings.salaryLiquidityCents.coerceAtLeast(0L)
-        val liquidity = configuredLiquidity.coerceAtMost(salary)
+        val cushion = fixedExpenseCushionCents.coerceAtLeast(0L)
+        val effectiveCushion = if (settings.useExpenseCushion) cushion else 0L
+        val liquidity = maxOf(configuredLiquidity, effectiveCushion).coerceAtMost(salary)
+        val usesCushion = effectiveCushion > configuredLiquidity && effectiveCushion > 0L
         val investable = (salary - liquidity).coerceAtLeast(0L)
 
         val pesoPercent = targetPesoPercent.coerceIn(0.0, 100.0)
@@ -83,6 +91,8 @@ object SalaryAllocationPlanner {
             dollarPercentOfIncome = percentOf(dollarCents, investable),
             targetPesoPercent = pesoPercent,
             band = band,
+            fixedExpenseCushionCents = cushion,
+            liquidityUsesCushion = usesCushion,
             allocations = lines,
         )
     }
